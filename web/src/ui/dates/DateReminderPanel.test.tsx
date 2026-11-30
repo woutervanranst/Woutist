@@ -98,6 +98,30 @@ describe('MonthCalendar', () => {
   const fullLabel = (date: string) =>
     new Intl.DateTimeFormat(undefined, { dateStyle: 'full', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`))
 
+  it('fits the phone calendar height to the visible weeks without reserving an empty row', () => {
+    const onPick = vi.fn()
+    const { container } = render(
+      <FluentProvider theme={webLightTheme}>
+        <MonthCalendar large selected="2026-12-15" today="2026-12-15" onPick={onPick} />
+      </FluentProvider>,
+    )
+    const grid = container.querySelector('[aria-live="polite"]')!.parentElement!.nextElementSibling as HTMLElement
+    expect(grid.children).toHaveLength(42)
+    expect(grid.style.gridTemplateRows).toBe('20px repeat(5, 40px)')
+    fireEvent.click(screen.getByRole('button', { name: fullLabel('2027-01-03') }))
+    expect(onPick).toHaveBeenCalledWith('2027-01-03')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next month' }))
+    expect(grid.children).toHaveLength(49)
+    expect(grid.style.gridTemplateRows).toBe('20px repeat(6, 40px)')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next month' }))
+    expect(grid.children).toHaveLength(42)
+    expect(grid.style.gridTemplateRows).toBe('20px repeat(5, 40px)')
+    expect(screen.getByRole('button', { name: fullLabel('2027-03-07') })).toHaveTextContent('7')
+    expect(screen.queryByRole('button', { name: fullLabel('2027-03-08') })).not.toBeInTheDocument()
+  })
+
   it('shows trailing days through the end of the next week, renders 5 weeks for 4-week Feb, and reserves fixed 6-row height', () => {
     const onPick = vi.fn()
     // 2026-12 starts on Tuesday (lead = 1), ends Thursday Dec 31 -> 3 trailing days (Jan 1..3), 5 rows total.
