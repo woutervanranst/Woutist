@@ -33,11 +33,11 @@ describe('HourChips in the Android app', () => {
     await waitFor(() => expect(showPicker).toHaveBeenCalledTimes(1))
   })
 
-  it('saves immediately when the system clock sets a time, without tapping Set again', () => {
+  it('preselects the first reminder time and saves immediately when the system clock sets a time', () => {
     const onPick = renderIt()
     fireEvent.click(screen.getByRole('radio', { name: 'Other time' }))
     const input = screen.getByLabelText('Reminder time', { selector: 'input' }) as HTMLInputElement
-    expect(input.value).toBe('')
+    expect(input.value).toBe('09:00')
 
     fireEvent.change(input, { target: { value: '08:30' } })
     expect(onPick).toHaveBeenCalledTimes(1)

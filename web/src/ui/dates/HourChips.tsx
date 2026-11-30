@@ -57,8 +57,9 @@ export function HourChips(props: {
 }) {
   const styles = useStyles()
   const size = props.size ?? 'medium'
+  const defaultTime = props.value ?? props.times[0] ?? '08:30'
   const [customOpen, setCustomOpen] = useState(false)
-  const [customValue, setCustomValue] = useState(props.value ?? (isNative ? '' : '08:30'))
+  const [customValue, setCustomValue] = useState(defaultTime)
   const isCustom = props.value !== null && !props.times.includes(props.value)
   const timeInput = useRef<HTMLInputElement>(null)
 
@@ -84,7 +85,7 @@ export function HourChips(props: {
   }, [clockRequest])
 
   const toggleCustom = () => {
-    setCustomValue(props.value ?? (isNative ? '' : customValue))
+    setCustomValue(defaultTime)
     setCustomOpen((o) => !o)
     if (!customOpen && isNative) setClockRequest((n) => n + 1)
   }
