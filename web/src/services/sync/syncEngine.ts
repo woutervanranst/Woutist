@@ -1,5 +1,4 @@
 import type { TodoTask as GraphTodoTask } from '@microsoft/microsoft-graph-types'
-import { alignedRecurringReminder, reminderWall } from '../../models/dateReminder'
 import {
   fromGraphList,
   fromGraphStep,
@@ -454,43 +453,13 @@ export class SyncEngine {
         }
         const missed = diffEditable(local, after)
         if (Object.keys(missed).length) {
-          await svc.updateTask(after.listId, after.id, toGraphPatch(missed, this.tz))
+          await this.patchTask(after.listId, after.id, missed)
         }
         return
       }
-      case 'task.update': {
-        const local = op.changes.status === 'completed' ? await db.tasks.get(op.taskId) : undefined
-        const preReminder = local?.recurrence ? reminderWall(local, this.tz) : null
-        await svc.updateTask(op.listId, op.taskId, toGraphPatch(op.changes, this.tz))
-        if (preReminder) {
-          // Completing a recurring task on Graph keeps the same id open for the next occurrence,
-          // but Graph can leave reminderDateTime drifted off the new due date (e.g. for interval > 1).
-          // Non-fatal: the completion already succeeded, so never throw and risk double-completing.
-          try {
-            const nextServer = await svc.getTask(op.listId, op.taskId)
-            if (nextServer && nextServer.status !== 'completed') {
-              const next = fromGraphTask(nextServer, op.listId, this.tz)
-              const fix = alignedRecurringReminder(next, preReminder.time, this.tz)
-              const finalServer = fix
-                ? {
-                    ...(await svc.updateTask(op.listId, op.taskId, toGraphPatch(fix, this.tz))),
-                    checklistItems: nextServer.checklistItems,
-                    linkedResources: nextServer.linkedResources,
-                  }
-                : nextServer
-              const moreOps = await db.outbox
-                .where('taskId')
-                .equals(op.taskId)
-                .filter((o) => o.seq !== op.seq)
-                .count()
-              if (moreOps === 0) await this.storeServerTask(finalServer, op.listId)
-            }
-          } catch (error) {
-            console.warn('Aligning recurring task reminder failed', error)
-          }
-        }
+      case 'task.update':
+        await this.patchTask(op.listId, op.taskId, op.changes)
         return
-      }
       case 'task.delete':
         try {
           await svc.deleteTask(op.listId, op.taskId)
@@ -549,6 +518,35 @@ export class SyncEngine {
           if (!isNotFound(error)) throw error
         }
         return
+    }
+  }
+
+  /**
+   * Push a task PATCH to Graph.
+   * Setting or changing `recurrence` is done in two steps: first clear any existing recurrence
+   * alongside other changed fields (dueDateTime, reminderDateTime, ...), then attach the new
+   * recurrence together with `dueDateTime`. Graph otherwise ignores `dueDateTime` updates on an
+   * already-recurring task, corrupts `reminderDateTime`, or shifts `dueDateTime` +1 day when
+   * `recurrence` is patched without `dueDateTime`.
+   */
+  private async patchTask(listId: string, taskId: string, changes: TaskChanges): Promise<void> {
+    if (!changes.recurrence) {
+      await this.svc.updateTask(listId, taskId, toGraphPatch(changes, this.tz))
+      return
+    }
+    const { recurrence, status, ...rest } = changes
+    const completing = status === 'completed'
+    const first: TaskChanges = { ...rest, ...(completing ? {} : status !== undefined ? { status } : {}), recurrence: null }
+    const dueDate =
+      changes.dueDate ?? (await this.db.tasks.get(taskId))?.dueDate ?? recurrence.range?.startDate ?? undefined
+    await this.svc.updateTask(listId, taskId, toGraphPatch(first, this.tz))
+    await this.svc.updateTask(
+      listId,
+      taskId,
+      toGraphPatch({ ...(dueDate ? { dueDate } : {}), recurrence }, this.tz),
+    )
+    if (completing) {
+      await this.svc.updateTask(listId, taskId, toGraphPatch({ status: 'completed' }, this.tz))
     }
   }
 

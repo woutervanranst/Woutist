@@ -8,6 +8,7 @@ import {
   type TaskChanges,
   type TodoList,
 } from '../models/todo'
+import { reanchorRecurrence } from '../models/presets'
 import { todayLocal } from '../models/time'
 import type { AttachmentRecord, OutboxEntry, OutboxOp, WoutistDb } from './db'
 import { MAX_ATTACHMENT_SIZE } from './taskService'
@@ -379,6 +380,9 @@ export function normalizeChanges(task: Task | undefined, changes: TaskChanges): 
   if (out.recurrence && !(out.dueDate ?? task?.dueDate)) out.dueDate = todayLocal()
   if (out.reminderAt !== undefined && out.isReminderOn === undefined) out.isReminderOn = out.reminderAt !== null
   if (out.dueDate === null && task?.recurrence && out.recurrence === undefined) out.recurrence = null
+  if (out.dueDate && task?.recurrence && out.dueDate !== task.dueDate && out.recurrence === undefined) {
+    out.recurrence = reanchorRecurrence(task.recurrence, out.dueDate)
+  }
   if (task) {
     for (const key of Object.keys(out) as (keyof TaskChanges)[]) {
       if (JSON.stringify(out[key]) === JSON.stringify(task[key])) delete out[key]

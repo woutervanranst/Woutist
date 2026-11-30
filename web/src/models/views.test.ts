@@ -5,6 +5,7 @@ import {
   describeRecurrence,
   formatDate,
   nextMonday,
+  reanchorRecurrence,
   recurrencePreset,
 } from './presets'
 import {
@@ -277,14 +278,31 @@ describe('presets', () => {
     expect(weekly.pattern?.daysOfWeek).toEqual(['wednesday'])
     expect(describeRecurrence(weekly)).toBe('Weekly')
 
-    const monthly = buildRecurrence('monthly', '2026-11-04')
+    const monthly = buildRecurrence('monthly', '2026-11-04', 'Europe/Brussels')
     expect(monthly.pattern).toMatchObject({ type: 'absoluteMonthly', dayOfMonth: 4 })
-    expect(monthly.range).toEqual({ type: 'noEnd', startDate: '2026-11-04' })
+    expect(monthly.range).toEqual({ type: 'noEnd', startDate: '2026-11-04', recurrenceTimeZone: 'Europe/Brussels' })
 
     const custom = buildRecurrence({ interval: 2, unit: 'week', days: ['monday', 'thursday'] }, '2026-11-04')
     expect(describeRecurrence(custom)).toBe('Every 2 weeks on Mon, Thu')
     expect(recurrencePreset(custom)).toBe('custom')
     expect(describeRecurrence(buildRecurrence({ interval: 3, unit: 'month' }, '2026-11-04'))).toBe('Every 3 months')
+  })
+
+  it('re-anchors recurrences onto a new due date', () => {
+    const weekly = buildRecurrence('weekly', '2026-11-04', 'Europe/Brussels')
+    expect(reanchorRecurrence(weekly, '2026-11-06', 'Europe/Brussels')).toMatchObject({
+      pattern: { type: 'weekly', interval: 1, daysOfWeek: ['friday'] },
+      range: { type: 'noEnd', startDate: '2026-11-06', recurrenceTimeZone: 'Europe/Brussels' },
+    })
+
+    const multi = buildRecurrence({ interval: 2, unit: 'week', days: ['monday', 'thursday'] }, '2026-11-04', 'Europe/Brussels')
+    expect(reanchorRecurrence(multi, '2026-11-06', 'Europe/Brussels').pattern?.daysOfWeek).toEqual(['monday', 'thursday'])
+
+    const monthly = buildRecurrence('monthly', '2026-11-04', 'Europe/Brussels')
+    expect(reanchorRecurrence(monthly, '2026-12-15', 'Europe/Brussels').pattern).toMatchObject({ dayOfMonth: 15 })
+
+    const yearly = buildRecurrence('yearly', '2026-11-04', 'Europe/Brussels')
+    expect(reanchorRecurrence(yearly, '2027-02-20', 'Europe/Brussels').pattern).toMatchObject({ month: 2, dayOfMonth: 20 })
   })
 
   it('formats relative dates', () => {

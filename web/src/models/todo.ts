@@ -185,7 +185,17 @@ export function toGraphPatch(changes: TaskChanges, tz = userTimeZone()): GraphTo
       : null
   }
   if (changes.isReminderOn !== undefined) patch.isReminderOn = changes.isReminderOn
-  if (changes.recurrence !== undefined) patch.recurrence = changes.recurrence
+  if (changes.recurrence !== undefined) {
+    patch.recurrence = changes.recurrence
+      ? {
+          ...changes.recurrence,
+          range: {
+            ...changes.recurrence.range,
+            recurrenceTimeZone: changes.recurrence.range?.recurrenceTimeZone || tz,
+          },
+        }
+      : null
+  }
   if (changes.categories !== undefined) patch.categories = changes.categories
   return patch
 }

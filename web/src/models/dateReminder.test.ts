@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
   type DateFields,
-  alignedRecurringReminder,
   changesForDate,
   changesForTime,
   describeDateChange,
@@ -90,42 +89,6 @@ describe('changesForTime', () => {
       reminderAt: null,
       isReminderOn: false,
     })
-  })
-})
-
-describe('alignedRecurringReminder', () => {
-  it('returns null when the regenerated reminder already lands on the new due date at the same hour', () => {
-    const next = task({ dueDate: '2026-11-07', reminderAt: '2026-11-07T08:00:00.000Z', isReminderOn: true })
-    expect(alignedRecurringReminder(next, '09:00', TZ)).toBeNull()
-  })
-
-  it('aligns a drifted reminder (e.g. every-2-days task whose reminder landed 1 day early)', () => {
-    const next = task({ dueDate: '2026-11-07', reminderAt: '2026-11-06T08:00:00.000Z', isReminderOn: true })
-    expect(alignedRecurringReminder(next, '09:00', TZ)).toEqual({
-      reminderAt: '2026-11-07T08:00:00.000Z',
-      isReminderOn: true,
-    })
-  })
-
-  it('re-enables a reminder that Graph cleared on regeneration', () => {
-    const next = task({ dueDate: '2026-11-07', reminderAt: null, isReminderOn: false })
-    expect(alignedRecurringReminder(next, '09:00', TZ)).toEqual({
-      reminderAt: '2026-11-07T08:00:00.000Z',
-      isReminderOn: true,
-    })
-  })
-
-  it('keeps the wall-clock hour across a DST transition', () => {
-    // 2026-10-24 (CEST, UTC+2) completed -> next due 2026-10-26 (CET, UTC+1)
-    const next = task({ dueDate: '2026-10-26', reminderAt: '2026-10-25T08:00:00.000Z', isReminderOn: true })
-    expect(alignedRecurringReminder(next, '09:00', TZ)).toEqual({
-      reminderAt: '2026-10-26T08:00:00.000Z',
-      isReminderOn: true,
-    })
-  })
-
-  it('returns null when the next occurrence has no due date', () => {
-    expect(alignedRecurringReminder(task(), '09:00', TZ)).toBeNull()
   })
 })
 

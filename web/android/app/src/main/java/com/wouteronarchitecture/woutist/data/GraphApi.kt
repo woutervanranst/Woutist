@@ -20,8 +20,6 @@ import java.util.concurrent.TimeUnit
 /** The Graph calls native code makes. Only native To Do fields are written. */
 interface TaskGraph {
     suspend fun completeTask(listId: String, taskId: String)
-    suspend fun getOpenTask(listId: String, taskId: String): SnapTask? = null
-    suspend fun updateReminder(listId: String, taskId: String, reminderAt: String) {}
     suspend fun createTask(listId: String, title: String, important: Boolean, dueDate: String?, reminderAt: String?, notes: String?): SnapTask
 }
 
@@ -40,25 +38,6 @@ class GraphApi(
 
     override suspend fun completeTask(listId: String, taskId: String) {
         send("PATCH", taskUrl(listId, taskId), JSONObject().put("status", "completed"))
-    }
-
-    override suspend fun getOpenTask(listId: String, taskId: String): SnapTask? {
-        val task = try {
-            send("GET", taskUrl(listId, taskId), null) ?: return null
-        } catch (e: GraphHttpException) {
-            if (e.status == 404) return null else throw e
-        }
-        if (task.optString("status") == "completed") return null
-        return GraphMapping.task(task, listId, zone)
-    }
-
-    override suspend fun updateReminder(listId: String, taskId: String, reminderAt: String) {
-        val reminder = Instant.parse(reminderAt)
-        val wall = reminder.atZone(zone).toLocalDateTime().truncatedTo(ChronoUnit.SECONDS)
-        val body = JSONObject()
-            .put("isReminderOn", true)
-            .put("reminderDateTime", JSONObject().put("dateTime", WALL.format(wall)).put("timeZone", zone.id))
-        send("PATCH", taskUrl(listId, taskId), body)
     }
 
     override suspend fun createTask(listId: String, title: String, important: Boolean, dueDate: String?, reminderAt: String?, notes: String?): SnapTask {
@@ -164,12 +143,14 @@ class GraphApi(
     private suspend fun send(method: String, url: HttpUrl, body: JSONObject?, zone: ZoneId = this.zone): JSONObject? {
         val token = tokens()
         return withContext(Dispatchers.IO) {
-            val request = Request.Builder()
+            val builder = Request.Builder()
                 .url(url)
                 .header("Authorization", "Bearer $token")
-                .header("Prefer", "outlook.timezone=\"${zone.id}\"")
                 .method(method, body?.toString()?.toRequestBody(JSON))
-                .build()
+            // Only send Prefer on GET reads: sending Prefer: outlook.timezone on writes causes
+            // Graph to drift recurring dueDateTime by +1h on every completion.
+            if (method == "GET") builder.header("Prefer", "outlook.timezone=\"${zone.id}\"")
+            val request = builder.build()
             client.newCall(request).execute().use { response ->
                 val text = response.body.string()
                 if (!response.isSuccessful) throw GraphHttpException(response.code, text.take(300))

@@ -53,12 +53,14 @@ export class TaskService {
   }
   private requests = 0
 
-  /** Every request starts here, so it is counted once. */
+  /** Every request starts here, so it is counted once. Writes use this directly: sending
+   * `Prefer: outlook.timezone` on POST/PATCH causes Graph to drift recurring dueDateTime by +1h per completion. */
   private raw(path: string) {
     this.requests++
     return this.client.api(path)
   }
 
+  /** GET reads ask Graph to project date-times into the user's zone. */
   private api(path: string) {
     return this.raw(path).header('Prefer', this.prefer)
   }
@@ -87,15 +89,15 @@ export class TaskService {
   }
 
   createList(displayName: string): Promise<TodoTaskList> {
-    return this.api('/me/todo/lists').post({ displayName })
+    return this.raw('/me/todo/lists').post({ displayName })
   }
 
   updateList(listId: string, patch: { displayName: string }): Promise<TodoTaskList> {
-    return this.api(`/me/todo/lists/${enc(listId)}`).patch(patch)
+    return this.raw(`/me/todo/lists/${enc(listId)}`).patch(patch)
   }
 
   async deleteList(listId: string): Promise<void> {
-    await this.api(`/me/todo/lists/${enc(listId)}`).delete()
+    await this.raw(`/me/todo/lists/${enc(listId)}`).delete()
   }
 
   // ---------- open extensions on a list (Woutist's synced settings) ----------
@@ -114,8 +116,8 @@ export class TaskService {
   async saveListExtension(listId: string, name: string, data: Record<string, unknown>, exists: boolean): Promise<void> {
     const base = `/me/todo/lists/${enc(listId)}/extensions`
     const body = { '@odata.type': 'microsoft.graph.openTypeExtension', extensionName: name, ...data }
-    const create = () => this.api(base).post(body)
-    const update = () => this.api(`${base}/${enc(name)}`).patch(body)
+    const create = () => this.raw(base).post(body)
+    const update = () => this.raw(`${base}/${enc(name)}`).patch(body)
     try {
       await (exists ? update() : create())
     } catch (error) {
@@ -150,15 +152,15 @@ export class TaskService {
   }
 
   createTask(listId: string, task: TodoTask): Promise<TodoTask> {
-    return this.api(`/me/todo/lists/${enc(listId)}/tasks`).post(task)
+    return this.raw(`/me/todo/lists/${enc(listId)}/tasks`).post(task)
   }
 
   updateTask(listId: string, taskId: string, patch: TodoTask): Promise<TodoTask> {
-    return this.api(`/me/todo/lists/${enc(listId)}/tasks/${enc(taskId)}`).patch(patch)
+    return this.raw(`/me/todo/lists/${enc(listId)}/tasks/${enc(taskId)}`).patch(patch)
   }
 
   async deleteTask(listId: string, taskId: string): Promise<void> {
-    await this.api(`/me/todo/lists/${enc(listId)}/tasks/${enc(taskId)}`).delete()
+    await this.raw(`/me/todo/lists/${enc(listId)}/tasks/${enc(taskId)}`).delete()
   }
 
   /**
@@ -215,7 +217,7 @@ export class TaskService {
     taskId: string,
     step: { displayName: string; isChecked?: boolean },
   ): Promise<ChecklistItem> {
-    return this.api(`/me/todo/lists/${enc(listId)}/tasks/${enc(taskId)}/checklistItems`).post(step)
+    return this.raw(`/me/todo/lists/${enc(listId)}/tasks/${enc(taskId)}/checklistItems`).post(step)
   }
 
   updateStep(
@@ -224,13 +226,13 @@ export class TaskService {
     stepId: string,
     patch: { displayName?: string; isChecked?: boolean },
   ): Promise<ChecklistItem> {
-    return this.api(
+    return this.raw(
       `/me/todo/lists/${enc(listId)}/tasks/${enc(taskId)}/checklistItems/${enc(stepId)}`,
     ).patch(patch)
   }
 
   async deleteStep(listId: string, taskId: string, stepId: string): Promise<void> {
-    await this.api(
+    await this.raw(
       `/me/todo/lists/${enc(listId)}/tasks/${enc(taskId)}/checklistItems/${enc(stepId)}`,
     ).delete()
   }
@@ -262,14 +264,14 @@ export class TaskService {
     const base = `/me/todo/lists/${enc(listId)}/tasks/${enc(taskId)}/attachments`
     const contentType = file.type || 'application/octet-stream'
     if (file.size < DIRECT_UPLOAD_LIMIT) {
-      return this.api(base).post({
+      return this.raw(base).post({
         '@odata.type': '#microsoft.graph.taskFileAttachment',
         name,
         contentType,
         contentBytes: await blobToBase64(file),
       })
     }
-    const session = (await this.api(`${base}/createUploadSession`).post({
+    const session = (await this.raw(`${base}/createUploadSession`).post({
       attachmentInfo: { attachmentType: 'file', name, size: file.size },
     })) as { uploadUrl: string }
     // The upload URL is pre-authenticated: it must be called without an Authorization header.
@@ -291,7 +293,7 @@ export class TaskService {
   }
 
   async deleteAttachment(listId: string, taskId: string, attachmentId: string): Promise<void> {
-    await this.api(
+    await this.raw(
       `/me/todo/lists/${enc(listId)}/tasks/${enc(taskId)}/attachments/${enc(attachmentId)}`,
     ).delete()
   }

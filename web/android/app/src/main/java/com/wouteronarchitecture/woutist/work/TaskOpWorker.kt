@@ -21,10 +21,6 @@ import com.wouteronarchitecture.woutist.data.PendingOp
 import com.wouteronarchitecture.woutist.data.SnapshotStore
 import com.wouteronarchitecture.woutist.data.TaskGraph
 import java.io.IOException
-import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneId
-import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.CancellationException
 import java.util.concurrent.TimeUnit
 
@@ -36,7 +32,7 @@ class TaskOpWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val opId = inputData.getString(KEY_OP) ?: return Result.success()
         AuthManager.init(applicationContext)
         val store = SnapshotStore.get(applicationContext)
-        val graph = GraphApi({ AuthManager.tokenSilent(GRAPH_SCOPES) }, store.timeZone())
+        val graph = GraphApi({ AuthManager.tokenSilent(GRAPH_SCOPES) })
         val outcome = execute(store, graph, opId, runAttemptCount) { NativeEvents.changed() }
         Log.i("Woutist", "Pending operation $opId: $outcome (attempt ${runAttemptCount + 1})")
         // A recurring task comes back with its next date; Graph has the details.
@@ -55,24 +51,6 @@ class TaskOpWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         const val MAX_ATTEMPTS = 8
 
         /**
-         * After completing a recurring task that had a reminder at [preReminderAt], return the ISO instant
-         * needed to place that reminder's local wall-clock time on [nextDueDate], or null when [nextReminderAt]
-         * already matches (or [nextDueDate] is missing).
-         */
-        fun alignedRecurringReminder(
-            nextDueDate: String?,
-            nextReminderAt: String?,
-            preReminderAt: String,
-            zone: ZoneId,
-        ): String? {
-            if (nextDueDate == null) return null
-            val time = Instant.parse(preReminderAt).atZone(zone).toLocalTime().truncatedTo(ChronoUnit.MINUTES)
-            val expected = LocalDate.parse(nextDueDate).atTime(time).atZone(zone).toInstant()
-            val current = nextReminderAt?.let { runCatching { Instant.parse(it) }.getOrNull() }
-            return if (current == expected) null else expected.toString()
-        }
-
-        /**
          * Run [opId] against [graph]; [signal] tells a running app to sync. Only a confirmed or "gone"
          * operation changes the stored tasks. A refused one is forgotten, so the task shows again.
          */
@@ -81,21 +59,7 @@ class TaskOpWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             return try {
                 when (op) {
                     is PendingOp.Complete -> {
-                        val pre = store.baseTask(op.taskId)
                         graph.completeTask(op.listId, op.taskId)
-                        if (pre != null && pre.recurring && pre.reminderAt != null) {
-                            val zone = store.timeZone()
-                            try {
-                                val next = graph.getOpenTask(op.listId, op.taskId)
-                                val expected = next?.let { alignedRecurringReminder(it.dueDate, it.reminderAt, pre.reminderAt, zone) }
-                                if (expected != null) graph.updateReminder(op.listId, op.taskId, expected)
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                // Completion already succeeded on Graph; never retry it (which would complete the next occurrence).
-                                Log.w("Woutist", "Could not align recurring reminder for ${op.taskId}", e)
-                            }
-                        }
                         store.removePending(op.id)
                     }
                     is PendingOp.Create -> {

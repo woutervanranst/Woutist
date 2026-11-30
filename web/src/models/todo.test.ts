@@ -71,6 +71,17 @@ describe('Graph mappers', () => {
       dueDateTime: null,
       body: { content: 'x', contentType: 'text' },
     })
+    expect(
+      toGraphPatch(
+        { recurrence: { pattern: { type: 'daily', interval: 1 }, range: { type: 'noEnd', startDate: '2026-11-05' } } },
+        'Europe/Brussels',
+      ),
+    ).toEqual({
+      recurrence: {
+        pattern: { type: 'daily', interval: 1 },
+        range: { type: 'noEnd', startDate: '2026-11-05', recurrenceTimeZone: 'Europe/Brussels' },
+      },
+    })
   })
 
   it('applies changes optimistically and keeps query flags in sync', () => {

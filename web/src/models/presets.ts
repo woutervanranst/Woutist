@@ -1,5 +1,5 @@
 import type { PatternedRecurrence } from './todo'
-import { addDays, dayOfWeek, todayLocal } from './time'
+import { addDays, dayOfWeek, todayLocal, userTimeZone } from './time'
 
 const DAY_NAMES = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'] as const
 export type DayName = (typeof DAY_NAMES)[number]
@@ -25,7 +25,11 @@ export interface CustomRepeat {
 }
 
 /** Build a Graph recurrence anchored on the task's due date (Microsoft To Do requires one). */
-export function buildRecurrence(preset: RepeatPreset | CustomRepeat, dueDate: string): PatternedRecurrence {
+export function buildRecurrence(
+  preset: RepeatPreset | CustomRepeat,
+  dueDate: string,
+  tz: string = userTimeZone(),
+): PatternedRecurrence {
   const custom: CustomRepeat =
     typeof preset === 'string'
       ? {
@@ -42,7 +46,9 @@ export function buildRecurrence(preset: RepeatPreset | CustomRepeat, dueDate: st
       : preset
   const interval = Math.max(1, Math.floor(custom.interval))
   const [, month, day] = dueDate.split('-').map(Number)
-  const range = { type: 'noEnd' as const, startDate: dueDate }
+  // Always set recurrenceTimeZone: without it, Graph evaluates startDate in UTC while dueDateTime is
+  // in local time, which shifts dueDate forward by a full interval and leaves reminderDateTime behind.
+  const range = { type: 'noEnd' as const, startDate: dueDate, recurrenceTimeZone: tz }
   switch (custom.unit) {
     case 'day':
       return { pattern: { type: 'daily', interval }, range }
@@ -60,6 +66,34 @@ export function buildRecurrence(preset: RepeatPreset | CustomRepeat, dueDate: st
       return { pattern: { type: 'absoluteMonthly', interval, dayOfMonth: day }, range }
     case 'year':
       return { pattern: { type: 'absoluteYearly', interval, dayOfMonth: day, month }, range }
+  }
+}
+
+/** Re-anchor an existing recurrence onto a new due date, preserving its interval and cadence. */
+export function reanchorRecurrence(
+  rec: PatternedRecurrence,
+  dueDate: string,
+  tz: string = userTimeZone(),
+): PatternedRecurrence {
+  const [, month, day] = dueDate.split('-').map(Number)
+  const range = { ...rec.range, type: rec.range?.type ?? ('noEnd' as const), startDate: dueDate, recurrenceTimeZone: tz }
+  const p = rec.pattern
+  if (!p?.type) return { ...rec, range }
+  switch (p.type) {
+    case 'weekly':
+      return {
+        pattern:
+          p.daysOfWeek?.length === 1
+            ? { ...p, daysOfWeek: [DAY_NAMES[dayOfWeek(dueDate)]] }
+            : { ...p },
+        range,
+      }
+    case 'absoluteMonthly':
+      return { pattern: { ...p, dayOfMonth: day }, range }
+    case 'absoluteYearly':
+      return { pattern: { ...p, dayOfMonth: day, month }, range }
+    default:
+      return { pattern: { ...p }, range }
   }
 }
 

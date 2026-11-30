@@ -18,12 +18,19 @@ beforeEach(() => {
 afterEach(() => server.resetHandlers())
 
 describe('TaskService', () => {
-  it('sends the bearer token and the time zone preference', async () => {
-    fake.addList('Tasks', { wellknownListName: 'defaultList' })
+  it('sends the bearer token and the time zone preference on reads, not writes', async () => {
+    const listId = fake.addList('Tasks', { wellknownListName: 'defaultList' })
     await svc.getLists()
-    const req = fake.requests.at(-1)!
-    expect(req.headers.get('authorization')).toBe('Bearer test-token')
-    expect(req.headers.get('prefer')).toBe('outlook.timezone="Europe/Brussels"')
+    const readReq = fake.requests.at(-1)!
+    expect(readReq.headers.get('authorization')).toBe('Bearer test-token')
+    expect(readReq.headers.get('prefer')).toBe('outlook.timezone="Europe/Brussels"')
+
+    const created = await svc.createTask(listId, { title: 'Write check' })
+    expect(fake.requests.at(-1)!.headers.get('prefer')).toBeNull()
+    await svc.updateTask(listId, created.id!, { title: 'Updated' })
+    expect(fake.requests.at(-1)!.headers.get('prefer')).toBeNull()
+    await svc.deleteTask(listId, created.id!)
+    expect(fake.requests.at(-1)!.headers.get('prefer')).toBeNull()
   })
 
   it('follows @odata.nextLink paging', async () => {

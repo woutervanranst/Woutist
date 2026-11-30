@@ -79,10 +79,6 @@ export class FakeGraph {
   categoryRename: 'ignored' | 'refused' | 'applied' = 'ignored'
   /** Change-notification subscriptions of this app for the user (`/subscriptions`). */
   subscriptions = new Map<string, FakeSubscription>()
-  /** Simulates Graph drifting a regenerated recurring task's reminderDateTime by N days (e.g. -1). */
-  recurringReminderDriftDays = 0
-  /** Simulates Graph clearing isReminderOn when regenerating a recurring task. */
-  recurringReminderCleared = false
   /** Called (and awaited) for each request before it is answered, so a test can look at the app mid-sync. */
   onRequest?: (request: RecordedRequest) => void | Promise<void>
   private failures: Failure[] = []
@@ -360,15 +356,9 @@ export class FakeGraph {
             t.dueDateTime = { ...t.dueDateTime, dateTime: `${nextDue}T00:00:00` }
           }
           if (t.isReminderOn && t.reminderDateTime?.dateTime && nextDue) {
-            if (this.recurringReminderCleared) {
-              t.isReminderOn = false
-              t.reminderDateTime = undefined
-            } else {
-              const remDate = addDays(nextDue, this.recurringReminderDriftDays)
-              t.reminderDateTime = {
-                ...t.reminderDateTime,
-                dateTime: `${remDate}${t.reminderDateTime.dateTime.slice(10)}`,
-              }
+            t.reminderDateTime = {
+              ...t.reminderDateTime,
+              dateTime: `${nextDue}${t.reminderDateTime.dateTime.slice(10)}`,
             }
           }
           t.lastModifiedDateTime = now()
