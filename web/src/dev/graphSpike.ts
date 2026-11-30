@@ -80,17 +80,54 @@ export async function runGraphSpike() {
     report.deltaAfterStepCheck = { changedIds: afterStepCheck.json?.value?.map((t: any) => t.id === taskId ? 'spike-task' : t.id) }
     deltaLink = afterStepCheck.json?.['@odata.deltaLink'] ?? deltaLink
 
-    // 4. Recurrence + completion: does Graph create the next occurrence?
+    // 4. Recurrence + completion: does Graph create the next occurrence, and does reminderDateTime stay on its due date?
     const rec = await call('PATCH', T, {
       recurrence: { pattern: { type: 'weekly', interval: 1, daysOfWeek: [new Date(`${due}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' }).toLowerCase()] }, range: { type: 'noEnd', startDate: due } },
     })
     report.setRecurrence = { status: rec.status, error: rec.json?.error?.message, recurrence: rec.json?.recurrence }
     const done = await call('PATCH', T, { status: 'completed' }, prefer)
-    report.completeRecurring = { status: done.status, completedDateTime: done.json?.completedDateTime }
+    report.completeRecurring = {
+      status: done.status,
+      completedDateTime: done.json?.completedDateTime,
+      returnedDue: done.json?.dueDateTime,
+      returnedReminder: done.json?.reminderDateTime,
+    }
     const afterComplete = await call('GET', `${L}/tasks`, undefined, prefer)
-    report.tasksAfterCompletingRecurring = afterComplete.json?.value?.map((t: any) => ({ title: t.title, status: t.status, due: t.dueDateTime?.dateTime, sameId: t.id === taskId }))
+    report.tasksAfterCompletingRecurring = afterComplete.json?.value?.map((t: any) => ({
+      title: t.title,
+      status: t.status,
+      due: t.dueDateTime?.dateTime,
+      reminder: t.reminderDateTime?.dateTime,
+      isReminderOn: t.isReminderOn,
+      sameId: t.id === taskId,
+    }))
     const deltaAfterComplete = await call('GET', deltaLink)
     report.deltaAfterComplete = deltaAfterComplete.json?.value?.length
+
+    // 4b. Recurrence with interval > 1 (every 2 days) + reminder: check whether Graph drifts reminderDateTime.
+    const twoDay = await call('POST', `${L}/tasks`, {
+      title: 'spike every 2 days',
+      dueDateTime: { dateTime: `${due}T00:00:00`, timeZone: TZ },
+      reminderDateTime: { dateTime: `${due}T09:00:00`, timeZone: TZ },
+      isReminderOn: true,
+      recurrence: { pattern: { type: 'daily', interval: 2 }, range: { type: 'noEnd', startDate: due } },
+    }, prefer)
+    const twoDayId = twoDay.json?.id
+    if (twoDayId) {
+      const T2 = `${L}/tasks/${encodeURIComponent(twoDayId)}`
+      const done2 = await call('PATCH', T2, { status: 'completed' }, prefer)
+      const next2 = await call('GET', T2, undefined, prefer)
+      report.completeEveryTwoDays = {
+        beforeDue: twoDay.json?.dueDateTime,
+        beforeReminder: twoDay.json?.reminderDateTime,
+        patchStatus: done2.status,
+        patchReturnedStatus: done2.json?.status,
+        nextStatus: next2.json?.status,
+        nextDue: next2.json?.dueDateTime,
+        nextReminder: next2.json?.reminderDateTime,
+        nextIsReminderOn: next2.json?.isReminderOn,
+      }
+    }
 
     // 5. Attachments.
     const att = await call('POST', `${T}/attachments`, {

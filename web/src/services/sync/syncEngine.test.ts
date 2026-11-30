@@ -836,3 +836,128 @@ describe('SyncEngine status', () => {
     })
   })
 })
+
+describe('SyncEngine recurring reminder alignment', () => {
+  const everyTwoDays = {
+    pattern: { type: 'daily' as const, interval: 2 },
+    range: { type: 'noEnd' as const, startDate: '2026-11-30' },
+  }
+
+  it('re-aligns a drifted reminder to the regenerated due date while keeping its hour and steps', async () => {
+    fake.recurringReminderDriftDays = -1
+    const listId = fake.addList('Tasks')
+    const taskId = fake.addTask(listId, {
+      title: 'Water plants',
+      dueDateTime: { dateTime: '2026-11-30T00:00:00', timeZone: 'Europe/Brussels' },
+      reminderDateTime: { dateTime: '2026-11-30T09:00:00', timeZone: 'Europe/Brussels' },
+      isReminderOn: true,
+      recurrence: everyTwoDays,
+      checklistItems: [{ displayName: 'Kitchen herbs', isChecked: false }],
+    })
+    await engine.sync({ reason: 'startup' })
+
+    await repo.toggleCompleted(taskId)
+    await engine.flush()
+
+    // Server's regenerated occurrence is aligned to 2026-12-02 09:00 Brussels (08:00Z).
+    const server = fake.task(listId, taskId)!
+    expect(server.status).toBe('notStarted')
+    expect(server.dueDateTime?.dateTime).toBe('2026-12-02T00:00:00')
+    expect(server.isReminderOn).toBe(true)
+    expect(server.reminderDateTime).toEqual({ dateTime: '2026-12-02T09:00:00', timeZone: 'Europe/Brussels' })
+
+    // Local DB immediately reflects the aligned open occurrence and preserves synced steps.
+    const local = (await db.tasks.get(taskId))!
+    expect(local.completed).toBe(0)
+    expect(local.dueDate).toBe('2026-12-02')
+    expect(local.isReminderOn).toBe(true)
+    expect(local.reminderAt).toBe('2026-12-02T08:00:00.000Z')
+    expect(local.steps.map((s) => s.displayName)).toEqual(['Kitchen herbs'])
+  })
+
+  it('re-enables a reminder if Graph cleared it on regeneration', async () => {
+    fake.recurringReminderCleared = true
+    const listId = fake.addList('Tasks')
+    const taskId = fake.addTask(listId, {
+      title: 'Take vitamins',
+      dueDateTime: { dateTime: '2026-11-30T00:00:00', timeZone: 'Europe/Brussels' },
+      reminderDateTime: { dateTime: '2026-11-30T09:00:00', timeZone: 'Europe/Brussels' },
+      isReminderOn: true,
+      recurrence: everyTwoDays,
+    })
+    await engine.sync({ reason: 'startup' })
+
+    await repo.toggleCompleted(taskId)
+    await engine.flush()
+
+    expect(fake.task(listId, taskId)?.isReminderOn).toBe(true)
+    expect(fake.task(listId, taskId)?.reminderDateTime).toEqual({
+      dateTime: '2026-12-02T09:00:00',
+      timeZone: 'Europe/Brussels',
+    })
+  })
+
+  it('sends no follow-up PATCH when Graph already kept the reminder aligned', async () => {
+    const listId = fake.addList('Tasks')
+    const taskId = fake.addTask(listId, {
+      title: 'Daily standup',
+      dueDateTime: { dateTime: '2026-11-30T00:00:00', timeZone: 'Europe/Brussels' },
+      reminderDateTime: { dateTime: '2026-11-30T09:00:00', timeZone: 'Europe/Brussels' },
+      isReminderOn: true,
+      recurrence: { pattern: { type: 'daily', interval: 1 }, range: { type: 'noEnd', startDate: '2026-11-30' } },
+    })
+    await engine.sync({ reason: 'startup' })
+    const before = fake.requests.length
+
+    await repo.toggleCompleted(taskId)
+    await engine.flush()
+
+    const patches = fake.requests.slice(before).filter((r) => r.method === 'PATCH')
+    expect(patches).toHaveLength(1)
+    expect((await db.tasks.get(taskId))?.dueDate).toBe('2026-12-01')
+    expect((await db.tasks.get(taskId))?.reminderAt).toBe('2026-12-01T08:00:00.000Z')
+  })
+
+  it('preserves wall-clock hour across a DST transition', async () => {
+    fake.recurringReminderDriftDays = -1
+    const listId = fake.addList('Tasks')
+    // 2026-10-24 is CEST (UTC+2); 2026-10-26 is CET (UTC+1)
+    const taskId = fake.addTask(listId, {
+      title: 'Water plants',
+      dueDateTime: { dateTime: '2026-10-24T00:00:00', timeZone: 'Europe/Brussels' },
+      reminderDateTime: { dateTime: '2026-10-24T09:00:00', timeZone: 'Europe/Brussels' },
+      isReminderOn: true,
+      recurrence: { pattern: { type: 'daily', interval: 2 }, range: { type: 'noEnd', startDate: '2026-10-24' } },
+    })
+    await engine.sync({ reason: 'startup' })
+
+    await repo.toggleCompleted(taskId)
+    await engine.flush()
+
+    expect(fake.task(listId, taskId)?.reminderDateTime).toEqual({
+      dateTime: '2026-10-26T09:00:00',
+      timeZone: 'Europe/Brussels',
+    })
+    expect((await db.tasks.get(taskId))?.reminderAt).toBe('2026-10-26T08:00:00.000Z')
+  })
+
+  it('does not retry completion if the post-completion alignment check fails', async () => {
+    const listId = fake.addList('Tasks')
+    const taskId = fake.addTask(listId, {
+      title: 'Water plants',
+      dueDateTime: { dateTime: '2026-11-30T00:00:00', timeZone: 'Europe/Brussels' },
+      reminderDateTime: { dateTime: '2026-11-30T09:00:00', timeZone: 'Europe/Brussels' },
+      isReminderOn: true,
+      recurrence: everyTwoDays,
+    })
+    await engine.sync({ reason: 'startup' })
+    fake.failNext('GET', new RegExp(`/tasks/${taskId}$`), 503, 1)
+
+    await repo.toggleCompleted(taskId)
+    await engine.flush()
+
+    // Outbox is drained so completion won't be re-sent and double-complete the next occurrence.
+    expect(await db.outbox.count()).toBe(0)
+    expect(fake.task(listId, taskId)?.dueDateTime?.dateTime).toBe('2026-12-02T00:00:00')
+  })
+})

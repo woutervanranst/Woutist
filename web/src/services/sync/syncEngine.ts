@@ -1,4 +1,5 @@
 import type { TodoTask as GraphTodoTask } from '@microsoft/microsoft-graph-types'
+import { alignedRecurringReminder, reminderWall } from '../../models/dateReminder'
 import {
   fromGraphList,
   fromGraphStep,
@@ -457,9 +458,39 @@ export class SyncEngine {
         }
         return
       }
-      case 'task.update':
+      case 'task.update': {
+        const local = op.changes.status === 'completed' ? await db.tasks.get(op.taskId) : undefined
+        const preReminder = local?.recurrence ? reminderWall(local, this.tz) : null
         await svc.updateTask(op.listId, op.taskId, toGraphPatch(op.changes, this.tz))
+        if (preReminder) {
+          // Completing a recurring task on Graph keeps the same id open for the next occurrence,
+          // but Graph can leave reminderDateTime drifted off the new due date (e.g. for interval > 1).
+          // Non-fatal: the completion already succeeded, so never throw and risk double-completing.
+          try {
+            const nextServer = await svc.getTask(op.listId, op.taskId)
+            if (nextServer && nextServer.status !== 'completed') {
+              const next = fromGraphTask(nextServer, op.listId, this.tz)
+              const fix = alignedRecurringReminder(next, preReminder.time, this.tz)
+              const finalServer = fix
+                ? {
+                    ...(await svc.updateTask(op.listId, op.taskId, toGraphPatch(fix, this.tz))),
+                    checklistItems: nextServer.checklistItems,
+                    linkedResources: nextServer.linkedResources,
+                  }
+                : nextServer
+              const moreOps = await db.outbox
+                .where('taskId')
+                .equals(op.taskId)
+                .filter((o) => o.seq !== op.seq)
+                .count()
+              if (moreOps === 0) await this.storeServerTask(finalServer, op.listId)
+            }
+          } catch (error) {
+            console.warn('Aligning recurring task reminder failed', error)
+          }
+        }
         return
+      }
       case 'task.delete':
         try {
           await svc.deleteTask(op.listId, op.taskId)

@@ -5,6 +5,7 @@
  */
 import type { ChecklistItem, TodoTask, TodoTaskList } from '@microsoft/microsoft-graph-types'
 import { http, HttpResponse, type HttpHandler, type PathParams } from 'msw'
+import { addDays } from '../models/time'
 
 const BASE = 'https://graph.microsoft.com/v1.0'
 
@@ -78,6 +79,10 @@ export class FakeGraph {
   categoryRename: 'ignored' | 'refused' | 'applied' = 'ignored'
   /** Change-notification subscriptions of this app for the user (`/subscriptions`). */
   subscriptions = new Map<string, FakeSubscription>()
+  /** Simulates Graph drifting a regenerated recurring task's reminderDateTime by N days (e.g. -1). */
+  recurringReminderDriftDays = 0
+  /** Simulates Graph clearing isReminderOn when regenerating a recurring task. */
+  recurringReminderCleared = false
   /** Called (and awaited) for each request before it is answered, so a test can look at the app mid-sync. */
   onRequest?: (request: RecordedRequest) => void | Promise<void>
   private failures: Failure[] = []
@@ -333,8 +338,45 @@ export class FakeGraph {
       http.get(`${BASE}/me/todo/lists/:listId/tasks/:taskId`, wrap('GET', ({ params }) => taskOut(getTask(params)))),
       http.patch(`${BASE}/me/todo/lists/:listId/tasks/:taskId`, wrap('PATCH', ({ params, body }) => {
         const t = getTask(params)
-        Object.assign(t, body, { lastModifiedDateTime: now() })
-        if ((body as TodoTask).status === 'completed') {
+        const patch = body as TodoTask
+        // Completing a recurring task on Graph creates a new completed copy and keeps the original id
+        // open on the next occurrence.
+        if (patch.status === 'completed' && t.recurrence && t.status !== 'completed') {
+          const completedId = nextId('T')
+          const completedCopy: StoredTask = {
+            ...t,
+            id: completedId,
+            status: 'completed',
+            recurrence: undefined,
+            completedDateTime: { dateTime: now().replace('Z', ''), timeZone: 'UTC' },
+            lastModifiedDateTime: now(),
+            checklistItems: t.checklistItems.map((c) => ({ ...c })),
+          }
+          this.list(params.listId).tasks.set(completedId, completedCopy)
+          this.touch(params.listId, completedId)
+
+          const nextDue = nextOccurrenceDate(t.dueDateTime?.dateTime?.slice(0, 10), t.recurrence)
+          if (nextDue && t.dueDateTime) {
+            t.dueDateTime = { ...t.dueDateTime, dateTime: `${nextDue}T00:00:00` }
+          }
+          if (t.isReminderOn && t.reminderDateTime?.dateTime && nextDue) {
+            if (this.recurringReminderCleared) {
+              t.isReminderOn = false
+              t.reminderDateTime = undefined
+            } else {
+              const remDate = addDays(nextDue, this.recurringReminderDriftDays)
+              t.reminderDateTime = {
+                ...t.reminderDateTime,
+                dateTime: `${remDate}${t.reminderDateTime.dateTime.slice(10)}`,
+              }
+            }
+          }
+          t.lastModifiedDateTime = now()
+          this.touch(params.listId, params.taskId)
+          return taskOut(completedCopy)
+        }
+        Object.assign(t, patch, { lastModifiedDateTime: now() })
+        if (patch.status === 'completed') {
           t.completedDateTime = { dateTime: now().replace('Z', ''), timeZone: 'UTC' }
         }
         this.touch(params.listId, params.taskId)
@@ -446,3 +488,17 @@ export class FakeGraph {
 }
 
 class NotFound extends Error {}
+
+function nextOccurrenceDate(dueDate: string | undefined, recurrence: TodoTask['recurrence']): string | null {
+  if (!dueDate) return null
+  const pattern = recurrence?.pattern
+  const interval = Math.max(1, pattern?.interval ?? 1)
+  switch (pattern?.type) {
+    case 'daily':
+      return addDays(dueDate, interval)
+    case 'weekly':
+      return addDays(dueDate, 7 * interval)
+    default:
+      return addDays(dueDate, interval)
+  }
+}

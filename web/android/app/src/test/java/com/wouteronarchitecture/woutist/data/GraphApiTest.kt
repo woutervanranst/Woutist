@@ -67,4 +67,27 @@ class GraphApiTest {
         val sent = JSONObject(Buffer().also { req.body!!.writeTo(it) }.readUtf8())
         assertEquals("2026-11-09T10:00:00Z", sent.getString("expirationDateTime"))
     }
+
+    @Test fun getOpenTaskMapsOpenTaskAndReturnsNullWhenCompleted() = runBlocking {
+        val seen = mutableListOf<okhttp3.Request>()
+        val openBody = """{"id":"T1","title":"Water plants","status":"notStarted","dueDateTime":{"dateTime":"2026-12-02T00:00:00","timeZone":"Europe/Brussels"},"isReminderOn":true,"reminderDateTime":{"dateTime":"2026-12-01T09:00:00","timeZone":"Europe/Brussels"},"recurrence":{"pattern":{"type":"daily","interval":2}}}"""
+        val task = respond(200, openBody, seen).getOpenTask("L1", "T1")
+        assertEquals("2026-12-02", task?.dueDate)
+        assertEquals("2026-12-01T08:00:00Z", task?.reminderAt)
+
+        val doneBody = """{"id":"T1","title":"Water plants","status":"completed"}"""
+        assertEquals(null, respond(200, doneBody, seen).getOpenTask("L1", "T1"))
+    }
+
+    @Test fun updateReminderWritesWallClockTimeInZone() = runBlocking {
+        val seen = mutableListOf<okhttp3.Request>()
+        respond(200, """{"id":"T1"}""", seen).updateReminder("L1", "T1", "2026-12-02T08:00:00Z")
+        val req = seen.single()
+        assertEquals("PATCH", req.method)
+        assertEquals("https://graph.microsoft.com/v1.0/me/todo/lists/L1/tasks/T1", req.url.toString())
+        val sent = JSONObject(Buffer().also { req.body!!.writeTo(it) }.readUtf8())
+        assertEquals(true, sent.getBoolean("isReminderOn"))
+        assertEquals("2026-12-02T09:00:00", sent.getJSONObject("reminderDateTime").getString("dateTime"))
+        assertEquals("Europe/Brussels", sent.getJSONObject("reminderDateTime").getString("timeZone"))
+    }
 }

@@ -21,11 +21,24 @@ import java.io.IOException
 class TaskOpWorkerTest {
     @get:Rule val dir = TemporaryFolder()
 
-    private class FakeGraph(val fail: Throwable? = null) : TaskGraph {
+    private class FakeGraph(
+        val fail: Throwable? = null,
+        val regenerated: SnapTask? = null,
+        val failAlign: Throwable? = null,
+    ) : TaskGraph {
         val completed = mutableListOf<String>()
+        val alignedReminders = mutableListOf<Pair<String, String>>()
         override suspend fun completeTask(listId: String, taskId: String) {
             fail?.let { throw it }
             completed += taskId
+        }
+        override suspend fun getOpenTask(listId: String, taskId: String): SnapTask? {
+            failAlign?.let { throw it }
+            return regenerated
+        }
+        override suspend fun updateReminder(listId: String, taskId: String, reminderAt: String) {
+            failAlign?.let { throw it }
+            alignedReminders += taskId to reminderAt
         }
         override suspend fun createTask(listId: String, title: String, important: Boolean, dueDate: String?, reminderAt: String?, notes: String?): SnapTask {
             fail?.let { throw it }
@@ -121,5 +134,35 @@ class TaskOpWorkerTest {
     @Test fun missingOpIsAlreadyDone() = runBlocking {
         val store = storeWithCompleteOp()
         assertEquals(OpOutcome.Success, TaskOpWorker.execute(store, FakeGraph(), "nope") {})
+    }
+
+    @Test fun alignsDriftedReminderAfterCompletingRecurringTask() = runBlocking {
+        val recurring = task("R1", dueDate = "2026-11-30", reminderAt = "2026-11-30T08:00:00Z", recurring = true)
+        val driftedNext = task("R1", dueDate = "2026-12-02", reminderAt = "2026-12-01T08:00:00Z", recurring = true)
+        val store = SnapshotStore(dir.root).apply {
+            replaceBase(snapshot(recurring))
+            addPending(PendingOp.Complete("op1", "L1", "R1"))
+        }
+        val graph = FakeGraph(regenerated = driftedNext)
+
+        val outcome = TaskOpWorker.execute(store, graph, "op1") {}
+
+        assertEquals(OpOutcome.Success, outcome)
+        assertEquals(listOf("R1" to "2026-12-02T08:00:00Z"), graph.alignedReminders)
+        assertEquals(emptyList<PendingOp>(), store.pending())
+    }
+
+    @Test fun doesNotRetryCompleteIfRecurringAlignmentFails() = runBlocking {
+        val recurring = task("R1", dueDate = "2026-11-30", reminderAt = "2026-11-30T08:00:00Z", recurring = true)
+        val store = SnapshotStore(dir.root).apply {
+            replaceBase(snapshot(recurring))
+            addPending(PendingOp.Complete("op1", "L1", "R1"))
+        }
+        val graph = FakeGraph(failAlign = IOException("offline"))
+
+        val outcome = TaskOpWorker.execute(store, graph, "op1") {}
+
+        assertEquals(OpOutcome.Success, outcome)
+        assertEquals(emptyList<PendingOp>(), store.pending())
     }
 }

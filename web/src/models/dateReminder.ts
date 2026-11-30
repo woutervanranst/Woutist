@@ -53,6 +53,22 @@ export function changesForTime(
   return { ...(task.dueDate ? {} : { dueDate: date }), reminderAt: at(date, time, tz), isReminderOn: true }
 }
 
+/**
+ * After completing a recurring task that had a reminder at local `time` (`HH:MM`), check whether the
+ * regenerated occurrence's reminder still matches its new due date. Returns the patch to align it,
+ * or null when it already matches (or the next occurrence has no due date).
+ */
+export function alignedRecurringReminder(
+  next: Pick<Task, 'dueDate' | 'reminderAt' | 'isReminderOn'>,
+  time: string,
+  tz = userTimeZone(),
+): Pick<TaskChanges, 'reminderAt' | 'isReminderOn'> | null {
+  if (!next.dueDate) return null
+  const expected = at(next.dueDate, time, tz)
+  if (next.isReminderOn && next.reminderAt === expected) return null
+  return { reminderAt: expected, isReminderOn: true }
+}
+
 /** The fields to send to put a task's date, reminder and repeat back the way they were. */
 export function restoreChanges(current: DateFields, before: DateFields): TaskChanges {
   const out: TaskChanges = {}

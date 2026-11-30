@@ -134,6 +134,12 @@ class SnapshotStore(
 
     fun pending(): List<PendingOp> = synchronized(lock) { ops }
 
+    /** The base snapshot's copy of [taskId], before pending operations are applied. */
+    fun baseTask(taskId: String): SnapTask? = synchronized(lock) { base?.tasks?.find { it.id == taskId } }
+
+    /** The snapshot's time zone, falling back to the device zone. */
+    fun timeZone(): ZoneId = synchronized(lock) { base?.timeZone?.let(::zoneOf) ?: ZoneId.systemDefault() }
+
     /** Sign-out: forget everything about the account. */
     fun clear() = mutate {
         base = null
