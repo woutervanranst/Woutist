@@ -49,10 +49,9 @@ const useStyles = makeStyles({
 })
 
 const pad = (n: number) => String(n).padStart(2, '0')
-// Six full weeks so every month has the exact same height and navigation arrows never jump.
-const GRID_CELLS = 42
+const GRID_ROWS = 6
 
-/** A fixed 6-row month grid (weeks start on Monday). Picking a day calls `onPick` with `YYYY-MM-DD`. */
+/** A month grid (weeks start on Monday) that always shows the start of next month while reserving 6 rows of height so navigation never jumps. */
 export function MonthCalendar(props: {
   selected: string | null
   today: string
@@ -67,7 +66,8 @@ export function MonthCalendar(props: {
   const lead = (dayOfWeek(first) + 6) % 7
   const days = new Date(Date.UTC(y, m, 0)).getUTCDate()
   const last = `${month}-${pad(days)}`
-  const trail = GRID_CELLS - lead - days
+  // Always include the 1st of next month and the rest of its week (1..7 days), without adding an extra 6th week to 4-week months.
+  const trail = 7 - ((lead + days) % 7)
   const cellSize = props.large ? 38 : 28
 
   const shift = (n: number) => {
@@ -127,7 +127,7 @@ export function MonthCalendar(props: {
           <Button appearance="subtle" size="small" icon={<ChevronRightRegular />} aria-label="Next month" onClick={() => shift(1)} />
         </div>
       </div>
-      <div className={styles.grid}>
+      <div className={styles.grid} style={{ gridTemplateRows: `20px repeat(${GRID_ROWS}, ${cellSize + 2}px)` }}>
         {heads.map((h, i) => (
           <span key={i} className={styles.head} aria-hidden>
             {h}

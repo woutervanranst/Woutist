@@ -98,31 +98,48 @@ describe('MonthCalendar', () => {
   const fullLabel = (date: string) =>
     new Intl.DateTimeFormat(undefined, { dateStyle: 'full', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`))
 
-  it('always renders 6 weeks (42 cells), keeps leading cells empty, and lets users pick trailing next-month days', () => {
+  it('shows trailing days through the end of the next week, renders 5 weeks for 4-week Feb, and reserves fixed 6-row height', () => {
     const onPick = vi.fn()
-    // 2026-12 starts on Tuesday (lead = 1), has 31 days -> 10 trailing days in Jan 2027 (Jan 1..10).
+    // 2026-12 starts on Tuesday (lead = 1), ends Thursday Dec 31 -> 3 trailing days (Jan 1..3), 5 rows total.
     const { container } = render(
       <FluentProvider theme={webLightTheme}>
         <MonthCalendar selected="2026-12-15" today="2026-12-15" onPick={onPick} />
       </FluentProvider>,
     )
-    const grid = container.querySelector('[aria-live="polite"]')!.parentElement!.nextElementSibling!
-    // 7 weekday headers + 42 day/placeholder cells = 49 children
-    expect(grid.children).toHaveLength(49)
+    const grid = container.querySelector('[aria-live="polite"]')!.parentElement!.nextElementSibling as HTMLElement
+    // 7 weekday headers + 35 day/placeholder cells (5 weeks) = 42 children, while reserving 6 row tracks.
+    expect(grid.children).toHaveLength(42)
+    expect(grid.style.gridTemplateRows).toBe('20px repeat(6, 30px)')
     // Leading cell for Mon Nov 30 is blank (no button for previous month)
     expect(screen.queryByRole('button', { name: fullLabel('2026-11-30') })).not.toBeInTheDocument()
-    // Trailing next-month days across year rollover are shown and clickable
+    // Trailing next-month days across year rollover end on Sunday Jan 3 (no extra 6th week)
     const jan1 = screen.getByRole('button', { name: fullLabel('2027-01-01') })
     expect(jan1).toHaveTextContent('1')
-    expect(screen.getByRole('button', { name: fullLabel('2027-01-10') })).toHaveTextContent('10')
+    expect(screen.getByRole('button', { name: fullLabel('2027-01-03') })).toHaveTextContent('3')
+    expect(screen.queryByRole('button', { name: fullLabel('2027-01-04') })).not.toBeInTheDocument()
     fireEvent.click(jan1)
     expect(onPick).toHaveBeenCalledWith('2027-01-01')
 
-    // Step across 12 months (including 4-week Feb 2027 and 6-week May 2027): cell count stays 49 every time.
     const next = screen.getByRole('button', { name: 'Next month' })
+    // 2027-01 ends on Sunday Jan 31 -> adds 1 full trailing week (Feb 1..7) = 6 weeks (49 children).
+    fireEvent.click(next)
+    expect(grid.children).toHaveLength(49)
+    expect(screen.getByRole('button', { name: fullLabel('2027-02-01') })).toHaveTextContent('1')
+    expect(screen.getByRole('button', { name: fullLabel('2027-02-07') })).toHaveTextContent('7')
+
+    // 2027-02 is a 4-week month (Mon Feb 1..Sun Feb 28) -> shows 5 weeks (Feb 1..28 + Mar 1..7), NOT 6.
+    fireEvent.click(next)
+    expect(grid.children).toHaveLength(42)
+    expect(screen.getByRole('button', { name: fullLabel('2027-03-01') })).toHaveTextContent('1')
+    expect(screen.getByRole('button', { name: fullLabel('2027-03-07') })).toHaveTextContent('7')
+    expect(screen.queryByRole('button', { name: fullLabel('2027-03-08') })).not.toBeInTheDocument()
+    expect(grid.style.gridTemplateRows).toBe('20px repeat(6, 30px)')
+
+    // Stepping across 12 more months always preserves the exact 6-row grid height and renders 5 or 6 weeks.
     for (let i = 0; i < 12; i++) {
       fireEvent.click(next)
-      expect(grid.children).toHaveLength(49)
+      expect([42, 49]).toContain(grid.children.length)
+      expect(grid.style.gridTemplateRows).toBe('20px repeat(6, 30px)')
     }
   })
 })
