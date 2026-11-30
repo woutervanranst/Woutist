@@ -2,7 +2,8 @@ import { FluentProvider, webLightTheme } from '@fluentui/react-components'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_PREFS } from '../../app/prefs'
-import { todayLocal } from '../../models/time'
+import { formatDate } from '../../models/presets'
+import { addDays, todayLocal } from '../../models/time'
 import { newLocalTask, type Task, type TodoList } from '../../models/todo'
 import type { ViewRef } from '../../models/views'
 
@@ -90,5 +91,25 @@ describe('TaskListView with many tasks', () => {
     const v = show({ kind: 'smart', id: 'planned' }, make(RENDER_STEP + 1, 'due', { dueDate: todayLocal() }))
     expect(v.rows()).toBe(RENDER_STEP)
     expect(screen.getByText(`(${RENDER_STEP + 1})`)).toBeInTheDocument()
+  })
+
+  it('renders planned tasks grouped per day up to 31 days ahead and Later beyond', () => {
+    const today = todayLocal()
+    const day5 = addDays(today, 5)
+    const day31 = addDays(today, 31)
+    const day32 = addDays(today, 32)
+    show({ kind: 'smart', id: 'planned' }, [
+      { ...newLocalTask('L1', 'Overdue task'), dueDate: addDays(today, -2) },
+      { ...newLocalTask('L1', 'Today task'), dueDate: today },
+      { ...newLocalTask('L1', 'Tomorrow task'), dueDate: addDays(today, 1) },
+      { ...newLocalTask('L1', 'Day 5 task'), dueDate: day5 },
+      { ...newLocalTask('L1', 'Day 31 task'), dueDate: day31 },
+      { ...newLocalTask('L1', 'Day 32 task'), dueDate: day32 },
+    ])
+    for (const heading of ['Earlier', 'Today', 'Tomorrow', formatDate(day5, today), formatDate(day31, today), 'Later']) {
+      expect(screen.getByText(heading, { selector: 'div' })).toHaveTextContent(`${heading} (1)`)
+    }
+    expect(screen.queryByText('This week')).toBeNull()
+    expect(screen.queryByText(formatDate(addDays(today, 2), today), { selector: 'div' })).toBeNull()
   })
 })

@@ -23,12 +23,12 @@ import { useServices } from '../../app/AppServices'
 import type { Task, TaskChanges } from '../../models/todo'
 import { todayLocal } from '../../models/time'
 import {
-  PLANNED_GROUP_LABELS,
   SMART_LISTS,
   type SortKey,
   type ViewRef,
   groupPlanned,
   limitGroups,
+  plannedGroupLabel,
   sortTasks,
   tasksForView,
   viewKey,
@@ -303,7 +303,7 @@ export function TaskListView({ view }: Props) {
         {planned
           ? limitGroups(plannedGroups, openShown).flatMap((g, i) => [
               <div key={`group:${g.group}`} className={styles.section}>
-                {PLANNED_GROUP_LABELS[g.group]} <Text size={200}>({plannedGroups[i].tasks.length})</Text>
+                {plannedGroupLabel(g.group, today)} <Text size={200}>({plannedGroups[i].tasks.length})</Text>
               </div>,
               ...g.tasks.map((t) => <TaskRow key={t.id} {...rowProps(t)} />),
             ])

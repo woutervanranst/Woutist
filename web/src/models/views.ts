@@ -1,5 +1,6 @@
 import type { Task, TodoList } from './todo'
-import { addDays, dayOfWeek, todayLocal } from './time'
+import { formatDate } from './presets'
+import { addDays, todayLocal } from './time'
 
 export type SmartListId = 'today' | 'important' | 'planned' | 'all' | 'completed'
 
@@ -123,28 +124,27 @@ export function plannedDate(task: Task, tz?: string): string | null {
   return null
 }
 
-export type PlannedGroup = 'earlier' | 'today' | 'tomorrow' | 'thisWeek' | 'later'
-export const PLANNED_GROUP_LABELS: Record<PlannedGroup, string> = {
-  earlier: 'Earlier',
-  today: 'Today',
-  tomorrow: 'Tomorrow',
-  thisWeek: 'This week',
-  later: 'Later',
-}
+/** Days after today that get their own daily section in Planned; anything further goes under Later. */
+export const PLANNED_DAY_WINDOW = 31
+
+export type PlannedGroup = 'earlier' | 'later' | `${number}-${number}-${number}`
 
 export function plannedGroup(date: string, today: string): PlannedGroup {
   if (date < today) return 'earlier'
-  if (date === today) return 'today'
-  if (date === addDays(today, 1)) return 'tomorrow'
-  // Rest of the current week (weeks end on Sunday).
-  const daysLeftInWeek = (7 - dayOfWeek(today)) % 7
-  if (date <= addDays(today, daysLeftInWeek)) return 'thisWeek'
+  if (date <= addDays(today, PLANNED_DAY_WINDOW)) return date as PlannedGroup
   return 'later'
 }
 
+export function plannedGroupLabel(group: PlannedGroup, today: string = todayLocal(), locale?: string): string {
+  if (group === 'earlier') return 'Earlier'
+  if (group === 'later') return 'Later'
+  return formatDate(group, today, locale)
+}
+
 /**
- * Planned tasks grouped by when they're due. Within a day the order is the one the tasks came in, or,
- * with `byReminder`, earliest reminder first (tasks without one last).
+ * Planned tasks grouped by when they're due: overdue under Earlier, each day up to 31 days ahead by
+ * date, and the rest under Later. Within a day the order is the one the tasks came in, or, with
+ * `byReminder`, earliest reminder first (tasks without one last).
  */
 export function groupPlanned(
   tasks: Task[],
@@ -161,10 +161,11 @@ export function groupPlanned(
     const date = plannedDate(task)
     if (!date) continue
     const g = plannedGroup(date, today)
-    groups.set(g, [...(groups.get(g) ?? []), task])
+    const bucket = groups.get(g)
+    if (bucket) bucket.push(task)
+    else groups.set(g, [task])
   }
-  const order: PlannedGroup[] = ['earlier', 'today', 'tomorrow', 'thisWeek', 'later']
-  return order.filter((g) => groups.has(g)).map((g) => ({ group: g, tasks: groups.get(g)! }))
+  return Array.from(groups, ([group, grouped]) => ({ group, tasks: grouped }))
 }
 
 /** The first `limit` tasks of grouped tasks, in order, dropping groups that end up empty. */

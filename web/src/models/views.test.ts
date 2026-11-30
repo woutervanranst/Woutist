@@ -13,6 +13,7 @@ import {
   matchesSearch,
   normalizeStartPage,
   orderLists,
+  plannedGroupLabel,
   searchText,
   sortTasks,
   splitListEmoji,
@@ -147,9 +148,13 @@ describe('limitGroups', () => {
     expect(limitGroups(groups, 0)).toEqual([])
   })
 
-  it('groups planned tasks relative to today (Wed 2026-11-04)', () => {
+  it('groups planned tasks per day up to 31 days ahead, with Earlier and Later', () => {
     const groups = groupPlanned(
       [
+        task('far out', { dueDate: '2026-12-20' }),
+        task('day 32', { dueDate: '2026-12-06' }),
+        task('day 31', { dueDate: '2026-12-05' }),
+        task('overdue older', { dueDate: '2026-10-30' }),
         task('overdue', { dueDate: '2026-11-01' }),
         task('today', { dueDate: '2026-11-04' }),
         task('tomorrow', { dueDate: '2026-11-05' }),
@@ -159,12 +164,37 @@ describe('limitGroups', () => {
       '2026-11-04',
     )
     expect(groups.map((g) => [g.group, g.tasks.map((t) => t.title)])).toEqual([
-      ['earlier', ['overdue']],
-      ['today', ['today']],
-      ['tomorrow', ['tomorrow']],
-      ['thisWeek', ['sunday']],
-      ['later', ['next monday']],
+      ['earlier', ['overdue older', 'overdue']],
+      ['2026-11-04', ['today']],
+      ['2026-11-05', ['tomorrow']],
+      ['2026-11-08', ['sunday']],
+      ['2026-11-09', ['next monday']],
+      ['2026-12-05', ['day 31']],
+      ['later', ['day 32', 'far out']],
     ])
+  })
+
+  it('orders tasks within the same planned day by reminder when requested', () => {
+    const groups = groupPlanned(
+      [
+        task('no reminder', { dueDate: '2026-11-08' }),
+        task('late', { dueDate: '2026-11-08', isReminderOn: true, reminderAt: '2026-11-08T18:00:00Z' }),
+        task('early', { dueDate: '2026-11-08', isReminderOn: true, reminderAt: '2026-11-08T08:00:00Z' }),
+      ],
+      '2026-11-04',
+      true,
+    )
+    expect(groups).toHaveLength(1)
+    expect(groups[0].tasks.map((t) => t.title)).toEqual(['early', 'late', 'no reminder'])
+  })
+
+  it('formats planned group labels, including year rollover within 31 days', () => {
+    expect(plannedGroupLabel('earlier', '2026-11-04', 'en-US')).toBe('Earlier')
+    expect(plannedGroupLabel('later', '2026-11-04', 'en-US')).toBe('Later')
+    expect(plannedGroupLabel('2026-11-04', '2026-11-04', 'en-US')).toBe('Today')
+    expect(plannedGroupLabel('2026-11-05', '2026-11-04', 'en-US')).toBe('Tomorrow')
+    expect(plannedGroupLabel('2026-11-08', '2026-11-04', 'en-US')).toBe('Sun, Nov 8')
+    expect(plannedGroupLabel('2027-01-15', '2026-12-15', 'en-US')).toBe('Fri, Jan 15, 2027')
   })
 
   it('sorts, keeping undated tasks last for due date sorting', () => {
