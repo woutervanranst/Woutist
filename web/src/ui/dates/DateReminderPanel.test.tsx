@@ -12,6 +12,7 @@ const services = vi.hoisted(() => ({
 vi.mock('../../app/AppServices', () => ({ useServices: () => services }))
 
 const { DateReminderPanel } = await import('./DateReminderPicker')
+const { MonthCalendar } = await import('./MonthCalendar')
 const { useDateEditor } = await import('./useDateEditor')
 
 function Harness({ task, onClose }: { task: Task; onClose: () => void }) {
@@ -90,5 +91,38 @@ describe('DateReminderPanel', () => {
     const label = new Intl.DateTimeFormat(undefined, { dateStyle: 'full', timeZone: 'UTC' }).format(next)
     fireEvent.click(screen.getByRole('button', { name: label }))
     expect(services.repo.updateTask).toHaveBeenLastCalledWith(task.id, { dueDate: next.toISOString().slice(0, 10) })
+  })
+})
+
+describe('MonthCalendar', () => {
+  const fullLabel = (date: string) =>
+    new Intl.DateTimeFormat(undefined, { dateStyle: 'full', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`))
+
+  it('always renders 6 weeks (42 cells), keeps leading cells empty, and lets users pick trailing next-month days', () => {
+    const onPick = vi.fn()
+    // 2026-12 starts on Tuesday (lead = 1), has 31 days -> 10 trailing days in Jan 2027 (Jan 1..10).
+    const { container } = render(
+      <FluentProvider theme={webLightTheme}>
+        <MonthCalendar selected="2026-12-15" today="2026-12-15" onPick={onPick} />
+      </FluentProvider>,
+    )
+    const grid = container.querySelector('[aria-live="polite"]')!.parentElement!.nextElementSibling!
+    // 7 weekday headers + 42 day/placeholder cells = 49 children
+    expect(grid.children).toHaveLength(49)
+    // Leading cell for Mon Nov 30 is blank (no button for previous month)
+    expect(screen.queryByRole('button', { name: fullLabel('2026-11-30') })).not.toBeInTheDocument()
+    // Trailing next-month days across year rollover are shown and clickable
+    const jan1 = screen.getByRole('button', { name: fullLabel('2027-01-01') })
+    expect(jan1).toHaveTextContent('1')
+    expect(screen.getByRole('button', { name: fullLabel('2027-01-10') })).toHaveTextContent('10')
+    fireEvent.click(jan1)
+    expect(onPick).toHaveBeenCalledWith('2027-01-01')
+
+    // Step across 12 months (including 4-week Feb 2027 and 6-week May 2027): cell count stays 49 every time.
+    const next = screen.getByRole('button', { name: 'Next month' })
+    for (let i = 0; i < 12; i++) {
+      fireEvent.click(next)
+      expect(grid.children).toHaveLength(49)
+    }
   })
 })
