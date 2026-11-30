@@ -14,12 +14,14 @@ afterEach(() => {
   showPicker.mockReset()
 })
 
-const renderIt = () =>
+const renderIt = (onPick = vi.fn(), value: string | null = null) => {
   render(
     <FluentProvider theme={webLightTheme}>
-      <HourChips times={['09:00', '13:00']} value={null} onPick={() => {}} size="large" />
+      <HourChips times={['09:00', '13:00']} value={value} onPick={onPick} size="large" />
     </FluentProvider>,
   )
+  return onPick
+}
 
 describe('HourChips in the Android app', () => {
   it('opens the system clock after the field is on screen, not in the tap itself', async () => {
@@ -29,6 +31,27 @@ describe('HourChips in the Android app', () => {
     // Opened at once, the clock silently does nothing on the phone: the field isn't laid out yet.
     expect(showPicker).not.toHaveBeenCalled()
     await waitFor(() => expect(showPicker).toHaveBeenCalledTimes(1))
+  })
+
+  it('saves immediately when the system clock sets a time, without tapping Set again', () => {
+    const onPick = renderIt()
+    fireEvent.click(screen.getByRole('radio', { name: 'Other time' }))
+    const input = screen.getByLabelText('Reminder time', { selector: 'input' }) as HTMLInputElement
+    expect(input.value).toBe('')
+
+    fireEvent.change(input, { target: { value: '08:30' } })
+    expect(onPick).toHaveBeenCalledTimes(1)
+    expect(onPick).toHaveBeenCalledWith('08:30')
+    expect(screen.queryByLabelText('Reminder time', { selector: 'input' })).not.toBeInTheDocument()
+  })
+
+  it('does not save when the system clock is cleared', () => {
+    const onPick = renderIt(vi.fn(), '07:45')
+    fireEvent.click(screen.getByRole('radio', { name: /Other time/ }))
+    const input = screen.getByLabelText('Reminder time', { selector: 'input' })
+
+    fireEvent.change(input, { target: { value: '' } })
+    expect(onPick).not.toHaveBeenCalled()
   })
 
   it('does not reopen the clock when "Other" is tapped to close the field', async () => {

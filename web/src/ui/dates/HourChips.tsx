@@ -58,7 +58,7 @@ export function HourChips(props: {
   const styles = useStyles()
   const size = props.size ?? 'medium'
   const [customOpen, setCustomOpen] = useState(false)
-  const [customValue, setCustomValue] = useState(props.value ?? '08:30')
+  const [customValue, setCustomValue] = useState(props.value ?? (isNative ? '' : '08:30'))
   const isCustom = props.value !== null && !props.times.includes(props.value)
   const timeInput = useRef<HTMLInputElement>(null)
 
@@ -84,9 +84,14 @@ export function HourChips(props: {
   }, [clockRequest])
 
   const toggleCustom = () => {
-    setCustomValue(props.value ?? customValue)
+    setCustomValue(props.value ?? (isNative ? '' : customValue))
     setCustomOpen((o) => !o)
     if (!customOpen && isNative) setClockRequest((n) => n + 1)
+  }
+
+  const commit = (time: string) => {
+    setCustomOpen(false)
+    props.onPick(time)
   }
 
   const chip = (key: string, label: React.ReactNode, on: boolean, onClick: () => void, aria?: string) => (
@@ -127,12 +132,17 @@ export function HourChips(props: {
             className={styles.time}
             value={customValue}
             aria-label="Reminder time"
-            onChange={(e) => setCustomValue(e.target.value)}
+            onChange={(e) => {
+              const next = e.target.value
+              setCustomValue(next)
+              // On Android, the system clock only emits a change when the user taps Set in the dialog.
+              if (isNative && isTime(next)) commit(next)
+            }}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && isTime(customValue)) props.onPick(customValue)
+              if (e.key === 'Enter' && isTime(customValue)) commit(customValue)
             }}
           />
-          <Button appearance="primary" size="small" disabled={!isTime(customValue)} onClick={() => props.onPick(customValue)}>
+          <Button appearance="primary" size="small" disabled={!isTime(customValue)} onClick={() => commit(customValue)}>
             Set
           </Button>
         </div>
