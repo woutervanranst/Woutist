@@ -5,9 +5,16 @@ import { DEFAULT_START_PAGE, type SmartListId, type SortPref, type StartPage, no
 
 export type ThemePref = 'system' | 'light' | 'dark'
 
+export interface SidebarSectionsPref {
+  lists: boolean
+  categories: boolean
+}
+
 export interface Prefs {
   theme: ThemePref
   smartLists: Record<SmartListId, boolean>
+  /** Whether each collapsible sidebar section is expanded. */
+  sidebarSections: SidebarSectionsPref
   confirmDelete: boolean
   /** Sort preference per view key. */
   sort: Record<string, SortPref>
@@ -31,6 +38,7 @@ export interface Prefs {
 export const DEFAULT_PREFS: Prefs = {
   theme: 'system',
   smartLists: { today: true, important: true, planned: true, all: true, completed: true },
+  sidebarSections: { lists: false, categories: true },
   confirmDelete: true,
   sort: {},
   showCompleted: {},
@@ -64,6 +72,16 @@ function read(accountKey: string): Prefs {
         ...DEFAULT_PREFS,
         ...current,
         smartLists: { ...DEFAULT_PREFS.smartLists, ...parsed.smartLists },
+        sidebarSections: {
+          lists:
+            typeof parsed.sidebarSections?.lists === 'boolean'
+              ? parsed.sidebarSections.lists
+              : DEFAULT_PREFS.sidebarSections.lists,
+          categories:
+            typeof parsed.sidebarSections?.categories === 'boolean'
+              ? parsed.sidebarSections.categories
+              : DEFAULT_PREFS.sidebarSections.categories,
+        },
         dates: normalizeDateSettings(parsed.dates),
         startPage: normalizeStartPage(parsed.startPage),
         dismissedReminders: normalizeDismissed(parsed.dismissedReminders),

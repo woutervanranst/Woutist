@@ -7,6 +7,7 @@ export type SmartListId = 'today' | 'important' | 'planned' | 'all' | 'completed
 export type ViewRef =
   | { kind: 'smart'; id: SmartListId }
   | { kind: 'list'; listId: string }
+  | { kind: 'category'; name: string }
   | { kind: 'search'; query: string }
 
 export type SortKey = 'default' | 'importance' | 'dueDate' | 'title' | 'createdDateTime'
@@ -42,6 +43,7 @@ export function startPath(startPage: StartPage, enabled: Record<SmartListId, boo
 export function viewKey(view: ViewRef): string {
   if (view.kind === 'smart') return `smart:${view.id}`
   if (view.kind === 'list') return `list:${view.listId}`
+  if (view.kind === 'category') return `category:${view.name}`
   return 'search'
 }
 
@@ -87,6 +89,9 @@ export function tasksForView(view: ViewRef, tasks: Task[], today: string = today
   switch (view.kind) {
     case 'list':
       selected = tasks.filter((t) => t.listId === view.listId)
+      break
+    case 'category':
+      selected = tasks.filter((t) => t.categories.includes(view.name))
       break
     case 'search': {
       const q = norm(view.query.trim())
@@ -231,6 +236,30 @@ export function sortTasks<T extends SortableTask>(tasks: T[], pref: SortPref, to
 export function orderLists(lists: TodoList[]): TodoList[] {
   const rank = (l: TodoList) => (l.wellknownListName === 'defaultList' ? 0 : l.wellknownListName === 'flaggedEmails' ? 1 : 2)
   return [...lists].sort((a, b) => rank(a) - rank(b) || a.sortIndex - b.sortIndex)
+}
+
+export interface CategoryItem {
+  displayName: string
+  color?: string
+}
+
+/** Categories in sidebar order (alphabetical), combining Outlook master categories with any extra names on tasks. */
+export function collectCategories(
+  master: CategoryItem[],
+  tasks: Pick<Task, 'categories'>[],
+): CategoryItem[] {
+  const byName = new Map<string, CategoryItem>()
+  for (const c of master) {
+    if (c.displayName) byName.set(c.displayName, c)
+  }
+  for (const t of tasks) {
+    for (const name of t.categories) {
+      if (name && !byName.has(name)) byName.set(name, { displayName: name })
+    }
+  }
+  return [...byName.values()].sort((a, b) =>
+    a.displayName.localeCompare(b.displayName, undefined, { sensitivity: 'base' }),
+  )
 }
 
 /** Split a leading emoji off a list name, Microsoft To Do style ("🛒 Groceries"). */

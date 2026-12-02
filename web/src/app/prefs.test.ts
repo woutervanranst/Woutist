@@ -29,4 +29,14 @@ describe('prefs', () => {
     expect(prefs.syncedDirty).toBe(true)
     expect(prefs).not.toHaveProperty('datesDirty')
   })
+
+  it('defaults sidebar Lists collapsed and Categories expanded, preserving stored overrides', () => {
+    expect(readPrefs(accountKey).sidebarSections).toEqual({ lists: false, categories: true })
+    clearPrefs(accountKey)
+    store({ sidebarSections: { lists: true } })
+    expect(readPrefs(accountKey).sidebarSections).toEqual({ lists: true, categories: true })
+    clearPrefs(accountKey)
+    store({ sidebarSections: { lists: false, categories: false } })
+    expect(readPrefs(accountKey).sidebarSections).toEqual({ lists: false, categories: false })
+  })
 })

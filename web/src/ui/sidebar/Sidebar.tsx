@@ -1,5 +1,6 @@
 import {
   Button,
+  Caption1,
   Divider,
   Input,
   Menu,
@@ -13,17 +14,19 @@ import {
   tokens,
 } from '@fluentui/react-components'
 import { AddRegular } from '@fluentui/react-icons/svg/add'
+import { ChevronDownRegular } from '@fluentui/react-icons/svg/chevron-down'
+import { ChevronRightRegular } from '@fluentui/react-icons/svg/chevron-right'
 import { DeleteRegular } from '@fluentui/react-icons/svg/delete'
 import { EditRegular } from '@fluentui/react-icons/svg/edit'
 import { PeopleRegular } from '@fluentui/react-icons/svg/people'
-import { type KeyboardEvent, useMemo, useState } from 'react'
+import { type KeyboardEvent, type ReactNode, useMemo, useState } from 'react'
 import { NavLink, useNavigate } from 'react-router'
 import { useServices } from '../../app/AppServices'
 import type { TodoList } from '../../models/todo'
-import { SMART_LISTS, tasksForView } from '../../models/views'
+import { SMART_LISTS, collectCategories, tasksForView } from '../../models/views'
 import { ConfirmDialog } from '../common/ConfirmDialog'
-import { ListIcon, SmartListIcon, listLabel } from '../common/ListIcon'
-import { useAccountPrefs, useAllTasks, useLists, useToday } from '../hooks'
+import { CategoryIcon, ListIcon, SmartListIcon, listLabel } from '../common/ListIcon'
+import { useAccountPrefs, useAllTasks, useCategories, useLists, useToday } from '../hooks'
 
 const useStyles = makeStyles({
   root: {
@@ -40,6 +43,30 @@ const useStyles = makeStyles({
     flex: 1,
     overflowY: 'auto',
     padding: `${tokens.spacingVerticalS} ${tokens.spacingHorizontalS}`,
+  },
+  sectionHeader: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: tokens.spacingHorizontalS,
+    width: '100%',
+    minHeight: '32px',
+    padding: `0 ${tokens.spacingHorizontalM}`,
+    border: 'none',
+    borderRadius: tokens.borderRadiusMedium,
+    backgroundColor: 'transparent',
+    color: tokens.colorNeutralForeground3,
+    fontFamily: 'inherit',
+    fontSize: tokens.fontSizeBase200,
+    fontWeight: tokens.fontWeightSemibold,
+    textAlign: 'left',
+    cursor: 'pointer',
+    ':hover': { backgroundColor: tokens.colorNeutralBackground2Hover, color: tokens.colorNeutralForeground2 },
+    ':focus-visible': { outline: `2px solid ${tokens.colorStrokeFocus2}`, outlineOffset: '-2px' },
+  },
+  sectionEmpty: {
+    display: 'block',
+    padding: `${tokens.spacingVerticalXS} ${tokens.spacingHorizontalM}`,
+    color: tokens.colorNeutralForeground3,
   },
   item: {
     display: 'flex',
@@ -83,18 +110,31 @@ export function Sidebar({ onNavigate }: Props) {
   const navigate = useNavigate()
   const lists = useLists() ?? []
   const allTasks = useAllTasks()
-  const [prefs] = useAccountPrefs()
+  const masterCategories = useCategories()
+  const [prefs, updatePrefs] = useAccountPrefs()
   const today = useToday()
   const [newListName, setNewListName] = useState<string | null>(null)
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null)
   const [deleting, setDeleting] = useState<TodoList | null>(null)
 
+  const categories = useMemo(
+    () => collectCategories(masterCategories, allTasks ?? []),
+    [masterCategories, allTasks],
+  )
+
   const counts = useMemo(() => {
     const tasks = allTasks ?? []
     const perList = new Map<string, number>()
-    for (const t of tasks) if (!t.completed) perList.set(t.listId, (perList.get(t.listId) ?? 0) + 1)
+    const perCategory = new Map<string, number>()
+    for (const t of tasks) {
+      if (!t.completed) {
+        perList.set(t.listId, (perList.get(t.listId) ?? 0) + 1)
+        for (const c of t.categories) perCategory.set(c, (perCategory.get(c) ?? 0) + 1)
+      }
+    }
     return {
       perList,
+      perCategory,
       today: tasksForView({ kind: 'smart', id: 'today' }, tasks, today).open.length,
       important: tasksForView({ kind: 'smart', id: 'important' }, tasks).open.length,
       planned: tasksForView({ kind: 'smart', id: 'planned' }, tasks).open.length,
@@ -102,6 +142,13 @@ export function Sidebar({ onNavigate }: Props) {
       completed: 0,
     }
   }, [allTasks, today])
+
+  const { lists: listsExpanded, categories: categoriesExpanded } = prefs.sidebarSections
+  const toggleSection = (section: 'lists' | 'categories') =>
+    updatePrefs((p) => ({
+      ...p,
+      sidebarSections: { ...p.sidebarSections, [section]: !p.sidebarSections[section] },
+    }))
 
   const linkClass = ({ isActive }: { isActive: boolean }) => mergeClasses(styles.item, isActive && styles.active)
 
@@ -135,54 +182,93 @@ export function Sidebar({ onNavigate }: Props) {
           </NavLink>
         ))}
         <Divider className={styles.divider} />
-        {lists.map((list) =>
-          renaming?.id === list.id ? (
+        <SidebarSection
+          title="Categories"
+          expanded={categoriesExpanded}
+          onToggle={() => toggleSection('categories')}
+          headerClass={styles.sectionHeader}
+        >
+          {categories.length === 0 ? (
+            <Caption1 className={styles.sectionEmpty}>No categories yet</Caption1>
+          ) : (
+            categories.map((category) => {
+              const count = counts.perCategory.get(category.displayName) ?? 0
+              return (
+                <NavLink
+                  key={category.displayName}
+                  to={`/categories/${encodeURIComponent(category.displayName)}`}
+                  className={linkClass}
+                  onClick={onNavigate}
+                >
+                  <CategoryIcon color={category.color} />
+                  <span className={styles.label}>{category.displayName}</span>
+                  {count > 0 && <span className={styles.count}>{count}</span>}
+                </NavLink>
+              )
+            })
+          )}
+        </SidebarSection>
+        <Divider className={styles.divider} />
+        <SidebarSection
+          title="Lists"
+          expanded={listsExpanded}
+          onToggle={() => toggleSection('lists')}
+          headerClass={styles.sectionHeader}
+        >
+          {lists.map((list) =>
+            renaming?.id === list.id ? (
+              <Input
+                key={list.id}
+                autoFocus
+                value={renaming.name}
+                onChange={(_, d) => setRenaming({ id: list.id, name: d.value })}
+                onBlur={() => void commitRename()}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') void commitRename()
+                  if (e.key === 'Escape') setRenaming(null)
+                }}
+                aria-label="List name"
+                style={{ width: '100%', margin: '4px 0' }}
+              />
+            ) : (
+              <ListLink
+                key={list.id}
+                list={list}
+                count={counts.perList.get(list.id) ?? 0}
+                className={linkClass}
+                labelClass={styles.label}
+                countClass={styles.count}
+                onNavigate={onNavigate}
+                onRename={() => setRenaming({ id: list.id, name: list.displayName })}
+                onDelete={() => setDeleting(list)}
+              />
+            ),
+          )}
+          {newListName !== null && (
             <Input
-              key={list.id}
               autoFocus
-              value={renaming.name}
-              onChange={(_, d) => setRenaming({ id: list.id, name: d.value })}
-              onBlur={() => void commitRename()}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') void commitRename()
-                if (e.key === 'Escape') setRenaming(null)
-              }}
-              aria-label="List name"
+              placeholder="List name (start with an emoji for an icon)"
+              value={newListName}
+              onChange={(_, d) => setNewListName(d.value)}
+              onKeyDown={onNewListKey}
+              onBlur={() => void createList()}
+              aria-label="New list name"
               style={{ width: '100%', margin: '4px 0' }}
             />
-          ) : (
-            <ListLink
-              key={list.id}
-              list={list}
-              count={counts.perList.get(list.id) ?? 0}
-              className={linkClass}
-              labelClass={styles.label}
-              countClass={styles.count}
-              onNavigate={onNavigate}
-              onRename={() => setRenaming({ id: list.id, name: list.displayName })}
-              onDelete={() => setDeleting(list)}
-            />
-          ),
-        )}
-        {newListName !== null && (
-          <Input
-            autoFocus
-            placeholder="List name (start with an emoji for an icon)"
-            value={newListName}
-            onChange={(_, d) => setNewListName(d.value)}
-            onKeyDown={onNewListKey}
-            onBlur={() => void createList()}
-            aria-label="New list name"
-            style={{ width: '100%', margin: '4px 0' }}
-          />
-        )}
+          )}
+        </SidebarSection>
       </div>
       <div className={styles.footer}>
         <Button
           appearance="subtle"
           icon={<AddRegular />}
           style={{ width: '100%', justifyContent: 'flex-start' }}
-          onClick={() => setNewListName('')}
+          onClick={() => {
+            if (!listsExpanded) {
+              updatePrefs((p) => ({ ...p, sidebarSections: { ...p.sidebarSections, lists: true } }))
+            }
+            setNewListName('')
+          }}
         >
           New list
         </Button>
@@ -199,6 +285,24 @@ export function Sidebar({ onNavigate }: Props) {
         }}
       />
     </nav>
+  )
+}
+
+function SidebarSection(props: {
+  title: string
+  expanded: boolean
+  onToggle: () => void
+  headerClass: string
+  children: ReactNode
+}) {
+  return (
+    <div>
+      <button type="button" className={props.headerClass} aria-expanded={props.expanded} onClick={props.onToggle}>
+        {props.expanded ? <ChevronDownRegular fontSize={14} /> : <ChevronRightRegular fontSize={14} />}
+        <span>{props.title}</span>
+      </button>
+      {props.expanded && props.children}
+    </div>
   )
 }
 

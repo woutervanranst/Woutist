@@ -34,7 +34,7 @@ import {
   viewKey,
 } from '../../models/views'
 import { ConfirmDialog } from '../common/ConfirmDialog'
-import { ListIcon, SmartListIcon, listLabel } from '../common/ListIcon'
+import { CategoryIcon, ListIcon, SmartListIcon, listLabel } from '../common/ListIcon'
 import {
   useAccountPrefs,
   useAllTasks,
@@ -132,10 +132,11 @@ export function TaskListView({ view }: Props) {
   const listsById = useMemo(() => new Map((lists ?? []).map((l) => [l.id, l])), [lists])
   const defaultList = lists?.find((l) => l.wellknownListName === 'defaultList')
   const currentList = view.kind === 'list' ? listsById.get(view.listId) : undefined
+  const currentCategory = view.kind === 'category' ? categories.find((c) => c.displayName === view.name) : undefined
 
   const sortKey = prefs.sort[key]?.key ?? 'default'
   const sortDir = prefs.sort[key]?.dir ?? 'asc'
-  const showCompleted = prefs.showCompleted[key] ?? view.kind !== 'list'
+  const showCompleted = prefs.showCompleted[key] ?? (view.kind !== 'list' && view.kind !== 'category')
 
   const today = useToday()
   const { open, completed } = useMemo(() => {
@@ -206,6 +207,7 @@ export function TaskListView({ view }: Props) {
     const defaults: TaskChanges = {}
     if (view.kind === 'smart' && view.id === 'important') defaults.importance = 'high'
     if (view.kind === 'smart' && (view.id === 'planned' || view.id === 'today')) defaults.dueDate = todayLocal()
+    if (view.kind === 'category') defaults.categories = [view.name]
     setNewTitle('')
     await repo.addTask(targetListId, title, defaults)
   }
@@ -215,7 +217,9 @@ export function TaskListView({ view }: Props) {
       ? SMART_LISTS.find((s) => s.id === view.id)!.label
       : view.kind === 'search'
         ? `Searching for "${view.query}"`
-        : listLabel(currentList!)
+        : view.kind === 'category'
+          ? view.name
+          : listLabel(currentList!)
 
   const rowProps = (task: Task) => ({
     task,
@@ -245,7 +249,13 @@ export function TaskListView({ view }: Props) {
   return (
     <section className={styles.root} aria-label={title}>
       <header className={styles.header}>
-        {view.kind === 'list' ? <ListIcon list={currentList!} /> : <SmartListIcon id={view.kind === 'smart' ? view.id : 'search'} />}
+        {view.kind === 'list' ? (
+          <ListIcon list={currentList!} />
+        ) : view.kind === 'category' ? (
+          <CategoryIcon color={currentCategory?.color} />
+        ) : (
+          <SmartListIcon id={view.kind === 'smart' ? view.id : 'search'} />
+        )}
         <Title2 as="h1" className={styles.title}>
           {title}
         </Title2>
@@ -347,7 +357,9 @@ export function TaskListView({ view }: Props) {
                   ? 'Tasks with due dates or reminders show up here.'
                   : view.kind === 'smart' && view.id === 'important'
                     ? 'Star tasks to see them here.'
-                    : 'Nothing here yet. Add a task above.'}
+                    : view.kind === 'category'
+                      ? 'No tasks in this category yet. Add a task above.'
+                      : 'Nothing here yet. Add a task above.'}
           </div>
         )}
       </div>

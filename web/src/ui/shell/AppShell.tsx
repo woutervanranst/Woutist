@@ -239,6 +239,7 @@ function ViewRoutes() {
         <Route key={view.id} path={`/${view.id}`} element={<TaskListView view={view} />} />
       ))}
       <Route path="/lists/:listId" element={<ListRoute />} />
+      <Route path="/categories/:categoryName" element={<CategoryRoute />} />
       <Route path="/search" element={<SearchRoute />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
@@ -271,6 +272,12 @@ function ListRoute() {
     })
   }, [db, lists, listId, navigate])
   const view = useMemo(() => ({ kind: 'list', listId }) as const, [listId])
+  return <TaskListView view={view} />
+}
+
+function CategoryRoute() {
+  const { categoryName = '' } = useParams()
+  const view = useMemo(() => ({ kind: 'category', name: categoryName }) as const, [categoryName])
   return <TaskListView view={view} />
 }
 

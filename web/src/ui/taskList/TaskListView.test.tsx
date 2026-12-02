@@ -7,20 +7,21 @@ import { addDays, todayLocal } from '../../models/time'
 import { newLocalTask, type Task, type TodoList } from '../../models/todo'
 import type { ViewRef } from '../../models/views'
 
-const state = vi.hoisted(() => ({ tasks: [] as Task[] }))
+const state = vi.hoisted(() => ({ tasks: [] as Task[], addTask: vi.fn() }))
 
 vi.mock('../../app/AppServices', () => ({
-  useServices: () => ({ accountKey: 'list-test', repo: {}, db: {} }),
+  useServices: () => ({ accountKey: 'list-test', repo: { addTask: state.addTask }, db: {} }),
 }))
 vi.mock('dexie-react-hooks', () => ({ useLiveQuery: () => true }))
 vi.mock('../hooks', () => {
   const lists: TodoList[] = [
     { id: 'L1', displayName: 'Tasks', wellknownListName: 'defaultList', isOwner: true, isShared: false, sortIndex: 0 },
+    { id: 'L2', displayName: 'Projects', wellknownListName: 'none', isOwner: true, isShared: false, sortIndex: 1 },
   ]
   return {
     useAllTasks: () => state.tasks,
     useLists: () => lists,
-    useCategories: () => [],
+    useCategories: () => [{ id: 'c1', displayName: 'Work', color: 'preset7' }],
     usePendingTaskIds: () => new Set(),
     useAccountPrefs: () => [DEFAULT_PREFS, () => {}],
     useDateSettings: () => [DEFAULT_PREFS.dates, () => {}],
@@ -111,5 +112,29 @@ describe('TaskListView with many tasks', () => {
     }
     expect(screen.queryByText('This week')).toBeNull()
     expect(screen.queryByText(formatDate(addDays(today, 2), today), { selector: 'div' })).toBeNull()
+  })
+
+  it('renders all tasks in a category regardless of due date or list, and tags newly added tasks', () => {
+    state.addTask.mockReset()
+    const today = todayLocal()
+    show({ kind: 'category', name: 'Work' }, [
+      { ...newLocalTask('L1', 'Undated work'), categories: ['Work'] },
+      { ...newLocalTask('L2', 'Future work'), dueDate: addDays(today, 40), categories: ['Work'] },
+      { ...newLocalTask('L2', 'Completed work'), ...done, categories: ['Work'] },
+      { ...newLocalTask('L1', 'Personal task'), dueDate: today, categories: ['Personal'] },
+    ])
+
+    expect(screen.getByRole('heading', { name: 'Work' })).toBeInTheDocument()
+    expect(screen.getByText('Undated work')).toBeInTheDocument()
+    expect(screen.getByText('Future work')).toBeInTheDocument()
+    expect(screen.queryByText('Personal task')).toBeNull()
+    // Completed tasks are collapsed by default in category views, like regular lists.
+    expect(screen.getByRole('button', { name: 'Completed 1' })).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByText('Completed work')).toBeNull()
+
+    const addInput = screen.getByLabelText('Add a task')
+    fireEvent.change(addInput, { target: { value: 'Follow up' } })
+    fireEvent.keyDown(addInput, { key: 'Enter' })
+    expect(state.addTask).toHaveBeenCalledWith('L1', 'Follow up', { categories: ['Work'] })
   })
 })

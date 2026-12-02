@@ -9,6 +9,7 @@ import {
   recurrencePreset,
 } from './presets'
 import {
+  collectCategories,
   groupPlanned,
   limitGroups,
   matchesSearch,
@@ -20,6 +21,7 @@ import {
   splitListEmoji,
   startPath,
   tasksForView,
+  viewKey,
 } from './views'
 
 const task = (title: string, extra: Partial<Task> = {}): Task => ({
@@ -71,6 +73,39 @@ describe('smart lists', () => {
 
   it('searches title, notes and steps, ignoring case and accents', () => {
     expect(tasksForView({ kind: 'search', query: 'creme BRULEE' }, tasks).open.map((t) => t.title)).toEqual(['e'])
+  })
+
+  it('shows all tasks in a category regardless of list, due date, reminder or importance', () => {
+    const tagged = [
+      task('undated', { categories: ['Work'] }),
+      task('overdue', { listId: 'L2', dueDate: '2026-01-01', categories: ['Work', 'Urgent'] }),
+      task('future reminder', { listId: 'L3', isReminderOn: true, reminderAt: '2027-05-01T09:00:00Z', categories: ['Work'] }),
+      task('done work', { listId: 'L2', completed: 1, status: 'completed', categories: ['Work'] }),
+      task('other cat', { dueDate: '2026-11-05', categories: ['Personal'] }),
+      task('no cat', { important: 1, importance: 'high' }),
+    ]
+    const result = tasksForView({ kind: 'category', name: 'Work' }, tagged, '2026-11-05')
+    expect(result.open.map((t) => t.title)).toEqual(['undated', 'overdue', 'future reminder'])
+    expect(result.completed.map((t) => t.title)).toEqual(['done work'])
+    expect(viewKey({ kind: 'category', name: 'Work' })).toBe('category:Work')
+  })
+
+  it('collects master categories and task-only categories in alphabetical order', () => {
+    const result = collectCategories(
+      [
+        { displayName: 'Work', color: 'preset7' },
+        { displayName: 'errands', color: 'preset4' },
+      ],
+      [
+        task('a', { categories: ['Work', 'Legacy'] }),
+        task('b', { categories: ['Legacy', ''] }),
+      ],
+    )
+    expect(result).toEqual([
+      { displayName: 'errands', color: 'preset4' },
+      { displayName: 'Legacy' },
+      { displayName: 'Work', color: 'preset7' },
+    ])
   })
 })
 
